@@ -163,6 +163,59 @@ export class StatisticsCalculator {
     return stats;
   }
 
+  public static calculateTournamentAggregatedStats(matches: Match[]): Record<string, AggregatedPlayerStats> {
+    const combinedStats: Record<string, AggregatedPlayerStats> = {};
+
+    for (const match of matches) {
+      const matchStats = this.calculateAggregatedStats(match);
+      for (const pId of Object.keys(matchStats)) {
+        const ms = matchStats[pId];
+        if (!combinedStats[pId]) {
+          combinedStats[pId] = { ...ms };
+        } else {
+          const cs = combinedStats[pId];
+          cs.battingInnings += ms.battingInnings;
+          cs.runs += ms.runs;
+          cs.ballsFaced += ms.ballsFaced;
+          cs.fours += ms.fours;
+          cs.sixes += ms.sixes;
+          if (ms.highestScore > cs.highestScore) {
+            cs.highestScore = ms.highestScore;
+          }
+          if (!ms.isNotOut) {
+            cs.isNotOut = false;
+          }
+          cs.bowlingInnings += ms.bowlingInnings;
+          cs.legalBallsBowled += ms.legalBallsBowled;
+          cs.maidens += ms.maidens;
+          cs.runsConceded += ms.runsConceded;
+          cs.wickets += ms.wickets;
+          cs.wides += ms.wides;
+          cs.noBalls += ms.noBalls;
+
+          // Best bowling comparison
+          const [csW, csR] = cs.bestBowlingFigures.split('/').map(Number);
+          const [msW, msR] = ms.bestBowlingFigures.split('/').map(Number);
+          if (msW > (csW || 0) || (msW === csW && msR < csR)) {
+            cs.bestBowlingFigures = ms.bestBowlingFigures;
+          }
+        }
+      }
+    }
+
+    // Recompute averages & rates
+    for (const pId of Object.keys(combinedStats)) {
+      const p = combinedStats[pId];
+      p.strikeRate = p.ballsFaced > 0 ? Number(((p.runs / p.ballsFaced) * 100).toFixed(2)) : 0;
+      const fullOvers = Math.floor(p.legalBallsBowled / 6);
+      const remainingBalls = p.legalBallsBowled % 6;
+      p.overs = `${fullOvers}.${remainingBalls}`;
+      p.economy = p.legalBallsBowled > 0 ? Number(((p.runsConceded / p.legalBallsBowled) * 6).toFixed(2)) : 0;
+    }
+
+    return combinedStats;
+  }
+
   public static calculateLeaderboards(match: Match): MatchLeaderboards {
     const allStats = Object.values(this.calculateAggregatedStats(match));
 

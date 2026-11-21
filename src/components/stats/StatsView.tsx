@@ -1,788 +1,550 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Match } from '../../types/cricket';
 import { StatisticsCalculator, AggregatedPlayerStats } from '../../engine/statisticsCalculator';
 import { JokerBadge } from '../common/JokerBadge';
 import {
   Trophy,
   Flame,
-  Award,
   Zap,
   Target,
   BarChart2,
   TrendingUp,
+  Award,
   Layers,
-  Filter
+  ChevronRight
 } from 'lucide-react';
 
 interface StatsViewProps {
-  match: Match;
+  match?: Match | null;
+  allMatches?: Match[];
 }
 
-export const StatsView: React.FC<StatsViewProps> = ({ match }) => {
-  const [filter, setFilter] = useState<'match' | 'inn1' | 'inn2' | 'teamA' | 'teamB'>('match');
+type StatsPageTab = 'most-runs' | 'most-wickets' | 'best-sr' | 'best-eco' | 'overview';
+
+export const StatsView: React.FC<StatsViewProps> = ({ match, allMatches = [] }) => {
+  const [activeTab, setActiveTab] = useState<StatsPageTab>('most-runs');
+  const [scope, setScope] = useState<'tournament' | 'match'>(allMatches.length > 0 ? 'tournament' : 'match');
+  const [selectedMatchId, setSelectedMatchId] = useState<string>(match?.id || allMatches[0]?.id || '');
   const [jokerTabs, setJokerTabs] = useState<Record<string, 'teamA' | 'teamB' | 'combined'>>({});
 
-  const aggregatedStatsMap = StatisticsCalculator.calculateAggregatedStats(match);
-  const leaderboards = StatisticsCalculator.calculateLeaderboards(match);
-  const jokerPerformances = StatisticsCalculator.calculateJokerStats(match);
+  // Active match for match-specific views
+  const currentMatch = useMemo(() => {
+    if (selectedMatchId) {
+      const found = allMatches.find((m) => m.id === selectedMatchId);
+      if (found) return found;
+    }
+    return match || allMatches[0] || null;
+  }, [selectedMatchId, allMatches, match]);
 
-  let playersList = Object.values(aggregatedStatsMap);
+  // Combined stats calculation based on scope
+  const statsList = useMemo(() => {
+    if (scope === 'tournament' && allMatches.length > 0) {
+      const statsMap = StatisticsCalculator.calculateTournamentAggregatedStats(allMatches);
+      return Object.values(statsMap);
+    } else if (currentMatch) {
+      const statsMap = StatisticsCalculator.calculateAggregatedStats(currentMatch);
+      return Object.values(statsMap);
+    }
+    return [];
+  }, [scope, allMatches, currentMatch]);
 
-  if (filter === 'teamA') {
-    playersList = playersList.filter((p) => p.teamId === match.teamA.id);
-  } else if (filter === 'teamB') {
-    playersList = playersList.filter((p) => p.teamId === match.teamB.id);
-  }
+  // 1. Most Runs
+  const mostRunsPlayers = useMemo(() => {
+    return [...statsList]
+      .filter((p) => p.runs > 0 || p.ballsFaced > 0)
+      .sort((a, b) => b.runs - a.runs || b.strikeRate - a.strikeRate);
+  }, [statsList]);
 
-  // Active batters & bowlers sorted by runs and wickets
-  const topBatters = [...playersList]
-    .filter((p) => p.runs > 0 || p.ballsFaced > 0)
-    .sort((a, b) => b.runs - a.runs);
+  // 2. Most Wickets
+  const mostWicketsPlayers = useMemo(() => {
+    return [...statsList]
+      .filter((p) => p.legalBallsBowled > 0)
+      .sort((a, b) => b.wickets - a.wickets || a.runsConceded - b.runsConceded || a.economy - b.economy);
+  }, [statsList]);
 
-  const topBowlers = [...playersList]
-    .filter((p) => p.legalBallsBowled > 0)
-    .sort((a, b) => b.wickets - a.wickets || a.runsConceded - b.runsConceded);
+  // 3. Best Strike Rate (Min 5 balls faced)
+  const bestSrPlayers = useMemo(() => {
+    return [...statsList]
+      .filter((p) => p.ballsFaced >= 3)
+      .sort((a, b) => b.strikeRate - a.strikeRate || b.runs - a.runs);
+  }, [statsList]);
+
+  // 4. Best Economy (Min 6 balls / 1 over bowled)
+  const bestEcoPlayers = useMemo(() => {
+    return [...statsList]
+      .filter((p) => p.legalBallsBowled >= 6)
+      .sort((a, b) => a.economy - b.economy || b.wickets - a.wickets);
+  }, [statsList]);
+
+  // Joker stats for overview
+  const jokerPerformances = useMemo(() => {
+    return currentMatch ? StatisticsCalculator.calculateJokerStats(currentMatch) : [];
+  }, [currentMatch]);
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto">
-      {/* Header & Filter Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-2xl bg-[#121622] border border-[#232B3B]">
-        <div className="flex items-center gap-2">
-          <BarChart2 className="w-5 h-5 text-primary" />
+    <div className="space-y-6 max-w-5xl mx-auto">
+      {/* Top Banner & Scope Navigation */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-5 rounded-2xl bg-surface-card border border-border-custom shadow-xl">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-primary/10 border border-primary/30 flex items-center justify-center text-primary font-bold">
+            <BarChart2 className="w-5 h-5" />
+          </div>
           <div>
-            <h2 className="text-sm font-extrabold text-white">Live Match Statistics</h2>
-            <p className="text-[11px] text-gray-400">
-              Auto-calculated in real time from ball-by-ball single source of truth
+            <h2 className="text-base font-bold text-white font-display uppercase tracking-wider">
+              Cricket Statistics &amp; Records
+            </h2>
+            <p className="text-xs text-text-muted">
+              Live tournament &amp; match leaderboards automatically updated from delivery events
             </p>
           </div>
         </div>
 
-        {/* Filter Pills */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-          {[
-            { id: 'match', label: 'Entire Match' },
-            { id: 'teamA', label: match.teamA.shortName },
-            { id: 'teamB', label: match.teamB.shortName }
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setFilter(tab.id as any)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 ${
-                filter === tab.id
-                  ? 'bg-primary text-white shadow-sm'
-                  : 'bg-[#181E2E] border border-[#232B3B] text-gray-400 hover:text-white'
-              }`}
+        {/* Scope Selector: Tournament vs Match */}
+        <div className="flex items-center gap-2">
+          {allMatches.length > 0 && (
+            <div className="flex items-center p-1 rounded-xl bg-surface-elevated border border-border-custom text-xs">
+              <button
+                onClick={() => setScope('tournament')}
+                className={`px-3 py-1.5 rounded-lg font-bold transition-all ${
+                  scope === 'tournament'
+                    ? 'bg-primary text-white shadow-sm'
+                    : 'text-text-muted hover:text-white'
+                }`}
+              >
+                Tournament All ({allMatches.length})
+              </button>
+              <button
+                onClick={() => setScope('match')}
+                className={`px-3 py-1.5 rounded-lg font-bold transition-all ${
+                  scope === 'match'
+                    ? 'bg-primary text-white shadow-sm'
+                    : 'text-text-muted hover:text-white'
+                }`}
+              >
+                Match Scope
+              </button>
+            </div>
+          )}
+
+          {scope === 'match' && allMatches.length > 1 && (
+            <select
+              value={selectedMatchId}
+              onChange={(e) => setSelectedMatchId(e.target.value)}
+              className="px-3 py-1.5 rounded-xl bg-surface-elevated border border-border-custom text-white text-xs outline-none"
             >
-              {tab.label}
-            </button>
-          ))}
+              {allMatches.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.teamA.shortName} vs {m.teamB.shortName} ({m.status})
+                </option>
+              ))}
+            </select>
+          )}
         </div>
       </div>
 
-      {/* DEDICATED JOKER PERFORMANCE SECTION */}
-      {jokerPerformances.length > 0 && (
-        <div className="p-5 md:p-6 rounded-3xl bg-[#121622] border border-purple-500/40 space-y-5 shadow-2xl">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#232B3B] pb-3">
+      {/* Primary Category Pages Navigation Tabs */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        {[
+          { id: 'most-runs', label: 'Most Runs', icon: Flame, color: 'text-amber-500' },
+          { id: 'most-wickets', label: 'Most Wickets', icon: Target, color: 'text-purple-400' },
+          { id: 'best-sr', label: 'Best Strike Rate', icon: Zap, color: 'text-yellow-400' },
+          { id: 'best-eco', label: 'Best Economy', icon: TrendingUp, color: 'text-emerald-400' },
+          { id: 'overview', label: 'Overview & Joker', icon: Layers, color: 'text-primary' }
+        ].map((tab) => {
+          const Icon = tab.icon;
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id as StatsPageTab)}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap shadow-sm ${
+                isActive
+                  ? 'bg-primary text-white shadow-primary/20 scale-[1.02]'
+                  : 'bg-surface-card hover:bg-surface-elevated border border-border-custom text-text-muted hover:text-white'
+              }`}
+            >
+              <Icon className={`w-4 h-4 ${isActive ? 'text-white' : tab.color}`} />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* PAGE 1: MOST RUNS LEADERBOARD */}
+      {activeTab === 'most-runs' && (
+        <div className="bg-surface-card border border-border-custom rounded-2xl overflow-hidden shadow-xl animate-fade-in">
+          <div className="p-5 border-b border-border-custom flex items-center justify-between">
             <div className="flex items-center gap-2.5">
-              <span className="text-2xl select-none">🃏</span>
+              <span className="p-2 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-500">
+                <Flame className="w-5 h-5" />
+              </span>
               <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-extrabold text-white">
-                    Joker Player Performance Analysis
-                  </h3>
-                  <JokerBadge size="xs" />
-                </div>
-                <p className="text-[11px] text-gray-400">
-                  Dual-team representation records: separate Team A, Team B, and combined aggregate summary
+                <h3 className="text-sm font-bold text-white uppercase font-display tracking-wider">
+                  Most Runs Leaderboard (Orange Cap)
+                </h3>
+                <p className="text-[11px] text-text-muted">
+                  Highest run aggregates ranked by total runs scored and strike rate
                 </p>
               </div>
             </div>
-
-            <span className="text-[11px] font-mono font-bold text-purple-300 px-2.5 py-1 rounded-full bg-purple-950/80 border border-purple-500/40 self-start sm:self-auto">
-              {jokerPerformances.length} Active Joker{jokerPerformances.length > 1 ? 's' : ''}
+            <span className="font-mono text-xs px-2.5 py-1 rounded bg-surface-elevated text-amber-400 border border-amber-500/20 font-bold">
+              {mostRunsPlayers.length} Batters
             </span>
           </div>
 
-          <div className="space-y-4">
-            {jokerPerformances.map((jp) => {
-              const currentTab = jokerTabs[jp.playerId] || 'combined';
-              const teamA = jp.teamAStats;
-              const teamB = jp.teamBStats;
-              const comb = jp.combined;
-
-              return (
-                <div
-                  key={jp.playerId}
-                  className="p-4 rounded-2xl bg-[#0A0D14]/90 border border-purple-500/30 space-y-4"
-                >
-                  {/* Joker Header + View Tabs (Team A / Team B / Combined) */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#232B3B]/80 pb-3">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-9 h-9 rounded-xl bg-purple-950 border border-purple-500/40 flex items-center justify-center text-xs font-black text-purple-300">
-                        {jp.playerName.slice(0, 2).toUpperCase()}
-                      </div>
-                      <div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-border-custom bg-surface-subtle font-mono uppercase tracking-wider text-[11px] text-text-muted">
+                  <th className="py-3 px-4 w-12 text-center">Rank</th>
+                  <th className="py-3 px-4">Player</th>
+                  <th className="py-3 px-4">Team</th>
+                  <th className="py-3 px-3 text-right">Inns</th>
+                  <th className="py-3 px-4 text-right text-amber-400 font-bold">Runs</th>
+                  <th className="py-3 px-3 text-right">Balls</th>
+                  <th className="py-3 px-3 text-right">HS</th>
+                  <th className="py-3 px-3 text-right">SR</th>
+                  <th className="py-3 px-3 text-right">4s</th>
+                  <th className="py-3 px-4 text-right">6s</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-custom/50 font-mono">
+                {mostRunsPlayers.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="py-10 text-center text-text-subtle font-sans italic">
+                      No batting performances recorded yet.
+                    </td>
+                  </tr>
+                ) : (
+                  mostRunsPlayers.map((p, idx) => (
+                    <tr
+                      key={p.playerId}
+                      className={`hover:bg-surface-elevated/40 transition-colors ${
+                        idx === 0 ? 'bg-amber-500/5' : ''
+                      }`}
+                    >
+                      <td className="py-3.5 px-4 text-center">
+                        <span
+                          className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-[11px] font-bold ${
+                            idx === 0
+                              ? 'bg-amber-500 text-black shadow-md shadow-amber-500/30'
+                              : idx === 1
+                              ? 'bg-slate-300 text-black'
+                              : idx === 2
+                              ? 'bg-amber-700 text-white'
+                              : 'text-text-subtle'
+                          }`}
+                        >
+                          {idx + 1}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 font-sans font-bold text-white text-sm">
                         <div className="flex items-center gap-2">
-                          <h4 className="text-sm font-extrabold text-white">{jp.playerName}</h4>
-                          <JokerBadge size="xs" />
+                          <span>{p.playerName}</span>
+                          {currentMatch?.jokerPlayerIds?.includes(p.playerId) && (
+                            <JokerBadge size="xs" />
+                          )}
                         </div>
-                        <p className="text-[10px] text-gray-400 font-sans">
-                          Represented <span className="text-primary font-semibold">{match.teamA.name}</span> &{' '}
-                          <span className="text-blue-400 font-semibold">{match.teamB.name}</span>
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Team A / Team B / Combined View Selector */}
-                    <div className="flex items-center gap-1 bg-[#181E2E] p-1 rounded-xl border border-[#232B3B] self-start sm:self-auto">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setJokerTabs((prev) => ({ ...prev, [jp.playerId]: 'teamA' }))
-                        }
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                          currentTab === 'teamA'
-                            ? 'bg-primary text-black shadow-sm font-extrabold'
-                            : 'text-gray-400 hover:text-white'
-                        }`}
-                      >
-                        {match.teamA.shortName}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setJokerTabs((prev) => ({ ...prev, [jp.playerId]: 'teamB' }))
-                        }
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                          currentTab === 'teamB'
-                            ? 'bg-blue-600 text-white shadow-sm font-extrabold'
-                            : 'text-gray-400 hover:text-white'
-                        }`}
-                      >
-                        {match.teamB.shortName}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setJokerTabs((prev) => ({ ...prev, [jp.playerId]: 'combined' }))
-                        }
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 ${
-                          currentTab === 'combined'
-                            ? 'bg-purple-600 text-white shadow-sm font-extrabold'
-                            : 'text-gray-400 hover:text-white'
-                        }`}
-                      >
-                        <span>Combined</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* DISPLAY SELECTED VIEW */}
-                  {currentTab === 'teamA' && (
-                    <div className="space-y-3">
-                      <div className="flex items-center gap-2">
-                        <span className="w-2.5 h-2.5 rounded-full bg-primary" />
-                        <span className="text-xs font-bold text-primary-light">
-                          Performance for {match.teamA.name}
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        {/* Batting Card */}
-                        <div className="p-3.5 rounded-xl bg-[#181E2E] border border-[#232B3B] space-y-2">
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 block">
-                            Batting Record ({teamA.dismissalText || 'Not Out'})
-                          </span>
-                          <div className="grid grid-cols-5 gap-1 text-center font-mono">
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">Runs</p>
-                              <p className="text-sm font-extrabold text-white">{teamA.runs}</p>
-                            </div>
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">Balls</p>
-                              <p className="text-sm font-bold text-gray-300">{teamA.ballsFaced}</p>
-                            </div>
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">4s</p>
-                              <p className="text-sm font-bold text-gray-300">{teamA.fours}</p>
-                            </div>
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">6s</p>
-                              <p className="text-sm font-bold text-gray-300">{teamA.sixes}</p>
-                            </div>
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">SR</p>
-                              <p className="text-sm font-bold text-primary">
-                                {teamA.strikeRate.toFixed(1)}
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Bowling Card */}
-                        <div className="p-3.5 rounded-xl bg-[#181E2E] border border-[#232B3B] space-y-2">
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 block">
-                            Bowling Figures
-                          </span>
-                          <div className="grid grid-cols-5 gap-1 text-center font-mono">
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">Overs</p>
-                              <p className="text-sm font-bold text-gray-300">{teamA.overs}</p>
-                            </div>
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">Maidens</p>
-                              <p className="text-sm font-bold text-gray-300">{teamA.maidens}</p>
-                            </div>
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">Runs</p>
-                              <p className="text-sm font-bold text-white">{teamA.runsConceded}</p>
-                            </div>
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">Wkts</p>
-                              <p className="text-sm font-extrabold text-amber-400">
-                                {teamA.wickets}
-                              </p>
-                            </div>
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">Econ</p>
-                              <p className="text-sm font-bold text-primary">
-                                {teamA.economy.toFixed(2)}
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {currentTab === 'teamB' && (
-                    <div className="space-y-3">
-                      <div className="flex items-center gap-2">
-                        <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
-                        <span className="text-xs font-bold text-blue-300">
-                          Performance for {match.teamB.name}
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        {/* Batting Card */}
-                        <div className="p-3.5 rounded-xl bg-[#181E2E] border border-[#232B3B] space-y-2">
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 block">
-                            Batting Record ({teamB.dismissalText || 'Not Out'})
-                          </span>
-                          <div className="grid grid-cols-5 gap-1 text-center font-mono">
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">Runs</p>
-                              <p className="text-sm font-extrabold text-white">{teamB.runs}</p>
-                            </div>
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">Balls</p>
-                              <p className="text-sm font-bold text-gray-300">{teamB.ballsFaced}</p>
-                            </div>
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">4s</p>
-                              <p className="text-sm font-bold text-gray-300">{teamB.fours}</p>
-                            </div>
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">6s</p>
-                              <p className="text-sm font-bold text-gray-300">{teamB.sixes}</p>
-                            </div>
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">SR</p>
-                              <p className="text-sm font-bold text-primary">
-                                {teamB.strikeRate.toFixed(1)}
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Bowling Card */}
-                        <div className="p-3.5 rounded-xl bg-[#181E2E] border border-[#232B3B] space-y-2">
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 block">
-                            Bowling Figures
-                          </span>
-                          <div className="grid grid-cols-5 gap-1 text-center font-mono">
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">Overs</p>
-                              <p className="text-sm font-bold text-gray-300">{teamB.overs}</p>
-                            </div>
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">Maidens</p>
-                              <p className="text-sm font-bold text-gray-300">{teamB.maidens}</p>
-                            </div>
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">Runs</p>
-                              <p className="text-sm font-bold text-white">{teamB.runsConceded}</p>
-                            </div>
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">Wkts</p>
-                              <p className="text-sm font-extrabold text-amber-400">
-                                {teamB.wickets}
-                              </p>
-                            </div>
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">Econ</p>
-                              <p className="text-sm font-bold text-primary">
-                                {teamB.economy.toFixed(2)}
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {currentTab === 'combined' && (
-                    <div className="space-y-3">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <span className="w-2.5 h-2.5 rounded-full bg-purple-400" />
-                          <span className="text-xs font-bold text-purple-300">
-                            Combined Match Aggregate
-                          </span>
-                        </div>
-                        <span className="text-[10px] text-gray-500 italic">
-                          (Summary across both innings)
-                        </span>
-                      </div>
-
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        {/* Combined Batting */}
-                        <div className="p-3.5 rounded-xl bg-purple-950/20 border border-purple-500/30 space-y-2">
-                          <div className="flex items-center justify-between">
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-purple-300">
-                              Combined Batting
-                            </span>
-                            <span className="text-[10px] text-gray-400 font-mono">
-                              {teamA.runs} ({match.teamA.shortName}) + {teamB.runs} ({match.teamB.shortName})
-                            </span>
-                          </div>
-                          <div className="grid grid-cols-5 gap-1 text-center font-mono">
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">Runs</p>
-                              <p className="text-base font-black text-white">{comb.runs}</p>
-                            </div>
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">Balls</p>
-                              <p className="text-sm font-bold text-gray-300">{comb.ballsFaced}</p>
-                            </div>
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">4s</p>
-                              <p className="text-sm font-bold text-gray-300">{comb.fours}</p>
-                            </div>
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">6s</p>
-                              <p className="text-sm font-bold text-gray-300">{comb.sixes}</p>
-                            </div>
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">SR</p>
-                              <p className="text-sm font-bold text-primary">
-                                {comb.strikeRate.toFixed(1)}
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Combined Bowling */}
-                        <div className="p-3.5 rounded-xl bg-purple-950/20 border border-purple-500/30 space-y-2">
-                          <div className="flex items-center justify-between">
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-purple-300">
-                              Combined Bowling
-                            </span>
-                            <span className="text-[10px] text-gray-400 font-mono">
-                              {comb.bestBowlingFigures !== '0/0' ? `Best: ${comb.bestBowlingFigures}` : '0/0'}
-                            </span>
-                          </div>
-                          <div className="grid grid-cols-5 gap-1 text-center font-mono">
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">Overs</p>
-                              <p className="text-sm font-bold text-gray-300">{comb.overs}</p>
-                            </div>
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">Maidens</p>
-                              <p className="text-sm font-bold text-gray-300">{comb.maidens}</p>
-                            </div>
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">Runs</p>
-                              <p className="text-sm font-bold text-white">{comb.runsConceded}</p>
-                            </div>
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">Wkts</p>
-                              <p className="text-base font-black text-amber-400">{comb.wickets}</p>
-                            </div>
-                            <div className="p-1.5 rounded-lg bg-[#121622]">
-                              <p className="text-[9px] text-gray-400 font-sans">Econ</p>
-                              <p className="text-sm font-bold text-primary">
-                                {comb.economy.toFixed(2)}
-                              </p>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="p-2.5 rounded-xl bg-[#181E2E] border border-[#232B3B] text-[11px] text-gray-400">
-                        <strong className="text-purple-300">Note:</strong> Combined figures are an aggregate summary across both innings. Official scorecard, worm chart, and team standings strictly maintain individual team separation.
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
+                      </td>
+                      <td className="py-3.5 px-4 font-sans text-text-muted">{p.teamName}</td>
+                      <td className="py-3.5 px-3 text-right text-text-muted">{p.battingInnings}</td>
+                      <td className="py-3.5 px-4 text-right font-display text-base font-extrabold text-amber-400">
+                        {p.runs}
+                      </td>
+                      <td className="py-3.5 px-3 text-right text-text-muted">{p.ballsFaced}</td>
+                      <td className="py-3.5 px-3 text-right text-text">
+                        {p.highestScore}
+                        {p.isNotOut ? '*' : ''}
+                      </td>
+                      <td className="py-3.5 px-3 text-right font-bold text-text">
+                        {p.strikeRate.toFixed(1)}
+                      </td>
+                      <td className="py-3.5 px-3 text-right text-text-muted">{p.fours}</td>
+                      <td className="py-3.5 px-4 text-right font-bold text-white">{p.sixes}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
       )}
 
-      {/* D. MATCH LEADERBOARDS STRIP */}
-      <div className="space-y-3">
-        <h3 className="text-xs font-extrabold uppercase tracking-wider text-amber-400 flex items-center gap-2">
-          <Trophy className="w-4 h-4 text-amber-400" />
-          <span>Match Leaderboards</span>
-        </h3>
-
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {/* Most Runs */}
-          <div className="p-3.5 rounded-2xl bg-[#121622] border border-[#232B3B] space-y-2">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
-              Most Runs
-            </span>
-            {leaderboards.mostRuns[0] ? (
+      {/* PAGE 2: MOST WICKETS LEADERBOARD */}
+      {activeTab === 'most-wickets' && (
+        <div className="bg-surface-card border border-border-custom rounded-2xl overflow-hidden shadow-xl animate-fade-in">
+          <div className="p-5 border-b border-border-custom flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <span className="p-2 rounded-lg bg-purple-500/10 border border-purple-500/30 text-purple-400">
+                <Target className="w-5 h-5" />
+              </span>
               <div>
-                <p className="text-sm font-extrabold text-white truncate">
-                  {leaderboards.mostRuns[0].playerName}
-                </p>
-                <div className="flex items-baseline gap-1 mt-0.5">
-                  <span className="text-2xl font-black font-mono text-primary">
-                    {leaderboards.mostRuns[0].runs}
-                  </span>
-                  <span className="text-xs text-gray-400 font-mono">
-                    ({leaderboards.mostRuns[0].balls}b)
-                  </span>
-                </div>
-                <p className="text-[10px] text-gray-500 font-mono">
-                  SR: {leaderboards.mostRuns[0].strikeRate}
+                <h3 className="text-sm font-bold text-white uppercase font-display tracking-wider">
+                  Most Wickets Leaderboard (Purple Cap)
+                </h3>
+                <p className="text-[11px] text-text-muted">
+                  Top wicket-takers ranked by dismissals, runs conceded and economy
                 </p>
               </div>
-            ) : (
-              <p className="text-xs text-gray-500 italic">No runs yet</p>
-            )}
+            </div>
+            <span className="font-mono text-xs px-2.5 py-1 rounded bg-surface-elevated text-purple-400 border border-purple-500/20 font-bold">
+              {mostWicketsPlayers.length} Bowlers
+            </span>
           </div>
 
-          {/* Most Wickets */}
-          <div className="p-3.5 rounded-2xl bg-[#121622] border border-[#232B3B] space-y-2">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
-              Most Wickets
-            </span>
-            {leaderboards.mostWickets[0] ? (
-              <div>
-                <p className="text-sm font-extrabold text-white truncate">
-                  {leaderboards.mostWickets[0].playerName}
-                </p>
-                <div className="flex items-baseline gap-1 mt-0.5">
-                  <span className="text-2xl font-black font-mono text-amber-400">
-                    {leaderboards.mostWickets[0].wickets}
-                  </span>
-                  <span className="text-xs text-gray-400 font-mono">
-                    /{leaderboards.mostWickets[0].runs}
-                  </span>
-                </div>
-                <p className="text-[10px] text-gray-500 font-mono">
-                  {leaderboards.mostWickets[0].overs} ov
-                </p>
-              </div>
-            ) : (
-              <p className="text-xs text-gray-500 italic">No wickets yet</p>
-            )}
-          </div>
-
-          {/* Best Strike Rate */}
-          <div className="p-3.5 rounded-2xl bg-[#121622] border border-[#232B3B] space-y-2">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
-              Best Strike Rate
-            </span>
-            {leaderboards.bestStrikeRate[0] ? (
-              <div>
-                <p className="text-sm font-extrabold text-white truncate">
-                  {leaderboards.bestStrikeRate[0].playerName}
-                </p>
-                <p className="text-2xl font-black font-mono text-primary mt-0.5">
-                  {leaderboards.bestStrikeRate[0].strikeRate}
-                </p>
-                <p className="text-[10px] text-gray-500 font-mono">
-                  {leaderboards.bestStrikeRate[0].runs} off {leaderboards.bestStrikeRate[0].balls}b
-                </p>
-              </div>
-            ) : (
-              <p className="text-xs text-gray-500 italic">Min 5 balls</p>
-            )}
-          </div>
-
-          {/* Best Economy */}
-          <div className="p-3.5 rounded-2xl bg-[#121622] border border-[#232B3B] space-y-2">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">
-              Best Economy
-            </span>
-            {leaderboards.bestEconomy[0] ? (
-              <div>
-                <p className="text-sm font-extrabold text-white truncate">
-                  {leaderboards.bestEconomy[0].playerName}
-                </p>
-                <p className="text-2xl font-black font-mono text-amber-400 mt-0.5">
-                  {leaderboards.bestEconomy[0].economy.toFixed(2)}
-                </p>
-                <p className="text-[10px] text-gray-500 font-mono">
-                  {leaderboards.bestEconomy[0].runs} runs in {leaderboards.bestEconomy[0].overs} ov
-                </p>
-              </div>
-            ) : (
-              <p className="text-xs text-gray-500 italic">Min 1 over</p>
-            )}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-border-custom bg-surface-subtle font-mono uppercase tracking-wider text-[11px] text-text-muted">
+                  <th className="py-3 px-4 w-12 text-center">Rank</th>
+                  <th className="py-3 px-4">Bowler</th>
+                  <th className="py-3 px-4">Team</th>
+                  <th className="py-3 px-3 text-right">Inns</th>
+                  <th className="py-3 px-3 text-right">Overs</th>
+                  <th className="py-3 px-3 text-right">Mdns</th>
+                  <th className="py-3 px-3 text-right">Runs</th>
+                  <th className="py-3 px-4 text-right text-purple-400 font-bold">Wkts</th>
+                  <th className="py-3 px-4 text-right">Econ</th>
+                  <th className="py-3 px-4 text-right">BBI</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-custom/50 font-mono">
+                {mostWicketsPlayers.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="py-10 text-center text-text-subtle font-sans italic">
+                      No bowling spells recorded yet.
+                    </td>
+                  </tr>
+                ) : (
+                  mostWicketsPlayers.map((b, idx) => (
+                    <tr
+                      key={b.playerId}
+                      className={`hover:bg-surface-elevated/40 transition-colors ${
+                        idx === 0 ? 'bg-purple-500/5' : ''
+                      }`}
+                    >
+                      <td className="py-3.5 px-4 text-center">
+                        <span
+                          className={`inline-flex items-center justify-center w-6 h-6 rounded-full text-[11px] font-bold ${
+                            idx === 0
+                              ? 'bg-purple-500 text-white shadow-md shadow-purple-500/30'
+                              : idx === 1
+                              ? 'bg-slate-300 text-black'
+                              : idx === 2
+                              ? 'bg-amber-700 text-white'
+                              : 'text-text-subtle'
+                          }`}
+                        >
+                          {idx + 1}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 font-sans font-bold text-white text-sm">
+                        <div className="flex items-center gap-2">
+                          <span>{b.playerName}</span>
+                          {currentMatch?.jokerPlayerIds?.includes(b.playerId) && (
+                            <JokerBadge size="xs" />
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 font-sans text-text-muted">{b.teamName}</td>
+                      <td className="py-3.5 px-3 text-right text-text-muted">{b.bowlingInnings}</td>
+                      <td className="py-3.5 px-3 text-right text-text">{b.overs}</td>
+                      <td className="py-3.5 px-3 text-right text-text-muted">{b.maidens}</td>
+                      <td className="py-3.5 px-3 text-right text-text-muted">{b.runsConceded}</td>
+                      <td className="py-3.5 px-4 text-right font-display text-base font-extrabold text-purple-400">
+                        {b.wickets}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-bold text-text">
+                        {b.economy.toFixed(2)}
+                      </td>
+                      <td className="py-3.5 px-4 text-right text-text font-semibold">
+                        {b.bestBowlingFigures}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
         </div>
-      </div>
+      )}
 
-      {/* C. PLAYER STATISTICS CARDS (Batting & Bowling Spotlights) */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Batsman Card Spotlight */}
-        <div className="p-5 rounded-3xl bg-gradient-to-b from-[#181E2E] to-[#121622] border border-primary/30 space-y-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-primary uppercase tracking-wider flex items-center gap-1.5">
-              <Zap className="w-3.5 h-3.5" />
-              Top Batter Card
-            </span>
-            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#0A0D14] text-gray-400">
-              Form Guide
-            </span>
+      {/* PAGE 3: BEST STRIKE RATE */}
+      {activeTab === 'best-sr' && (
+        <div className="bg-surface-card border border-border-custom rounded-2xl overflow-hidden shadow-xl animate-fade-in">
+          <div className="p-5 border-b border-border-custom flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <span className="p-2 rounded-lg bg-yellow-500/10 border border-yellow-500/30 text-yellow-400">
+                <Zap className="w-5 h-5" />
+              </span>
+              <div>
+                <h3 className="text-sm font-bold text-white uppercase font-display tracking-wider">
+                  Best Batting Strike Rate
+                </h3>
+                <p className="text-[11px] text-text-muted">
+                  Power hitters sorted by scoring acceleration (minimum 3 balls faced)
+                </p>
+              </div>
+            </div>
           </div>
 
-          {topBatters[0] ? (
-            <div className="space-y-3">
-              <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-primary to-emerald-800 flex items-center justify-center text-base font-extrabold text-white shadow-lg">
-                  {topBatters[0].playerName.slice(0, 2).toUpperCase()}
-                </div>
-                <div>
-                  <h4 className="text-base font-extrabold text-white">
-                    {topBatters[0].playerName}
-                  </h4>
-                  <p className="text-xs text-gray-400">{topBatters[0].teamName}</p>
-                </div>
-              </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-border-custom bg-surface-subtle font-mono uppercase tracking-wider text-[11px] text-text-muted">
+                  <th className="py-3 px-4 w-12 text-center">Rank</th>
+                  <th className="py-3 px-4">Player</th>
+                  <th className="py-3 px-4">Team</th>
+                  <th className="py-3 px-4 text-right text-yellow-400 font-bold">Strike Rate</th>
+                  <th className="py-3 px-4 text-right">Runs</th>
+                  <th className="py-3 px-4 text-right">Balls</th>
+                  <th className="py-3 px-4 text-right">4s</th>
+                  <th className="py-3 px-4 text-right">6s</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-custom/50 font-mono">
+                {bestSrPlayers.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-10 text-center text-text-subtle font-sans italic">
+                      No qualifiers found (minimum 3 balls faced required).
+                    </td>
+                  </tr>
+                ) : (
+                  bestSrPlayers.map((p, idx) => (
+                    <tr key={p.playerId} className="hover:bg-surface-elevated/40 transition-colors">
+                      <td className="py-3.5 px-4 text-center">
+                        <span className="font-bold text-text-subtle">{idx + 1}</span>
+                      </td>
+                      <td className="py-3.5 px-4 font-sans font-bold text-white text-sm">
+                        {p.playerName}
+                      </td>
+                      <td className="py-3.5 px-4 font-sans text-text-muted">{p.teamName}</td>
+                      <td className="py-3.5 px-4 text-right font-display text-base font-extrabold text-yellow-400">
+                        {p.strikeRate.toFixed(2)}
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-bold text-white">{p.runs}</td>
+                      <td className="py-3.5 px-4 text-right text-text-muted">{p.ballsFaced}</td>
+                      <td className="py-3.5 px-4 text-right text-text-muted">{p.fours}</td>
+                      <td className="py-3.5 px-4 text-right font-bold text-text">{p.sixes}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
 
-              <div className="grid grid-cols-4 gap-2 pt-2 border-t border-[#232B3B]">
-                <div className="p-2 rounded-xl bg-[#0A0D14] text-center">
-                  <p className="text-[10px] text-gray-500 uppercase">Runs</p>
-                  <p className="text-base font-black font-mono text-white">
-                    {topBatters[0].runs}
-                  </p>
-                </div>
-                <div className="p-2 rounded-xl bg-[#0A0D14] text-center">
-                  <p className="text-[10px] text-gray-500 uppercase">Balls</p>
-                  <p className="text-base font-black font-mono text-gray-300">
-                    {topBatters[0].ballsFaced}
-                  </p>
-                </div>
-                <div className="p-2 rounded-xl bg-[#0A0D14] text-center">
-                  <p className="text-[10px] text-gray-500 uppercase">4s / 6s</p>
-                  <p className="text-base font-black font-mono text-amber-400">
-                    {topBatters[0].fours}/{topBatters[0].sixes}
-                  </p>
-                </div>
-                <div className="p-2 rounded-xl bg-[#0A0D14] text-center">
-                  <p className="text-[10px] text-gray-500 uppercase">SR</p>
-                  <p className="text-base font-black font-mono text-primary">
-                    {topBatters[0].strikeRate}
-                  </p>
-                </div>
+      {/* PAGE 4: BEST ECONOMY */}
+      {activeTab === 'best-eco' && (
+        <div className="bg-surface-card border border-border-custom rounded-2xl overflow-hidden shadow-xl animate-fade-in">
+          <div className="p-5 border-b border-border-custom flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <span className="p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400">
+                <TrendingUp className="w-5 h-5" />
+              </span>
+              <div>
+                <h3 className="text-sm font-bold text-white uppercase font-display tracking-wider">
+                  Best Bowling Economy Rate
+                </h3>
+                <p className="text-[11px] text-text-muted">
+                  Most economical bowlers ranked by runs per over (minimum 1 over bowled)
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-border-custom bg-surface-subtle font-mono uppercase tracking-wider text-[11px] text-text-muted">
+                  <th className="py-3 px-4 w-12 text-center">Rank</th>
+                  <th className="py-3 px-4">Bowler</th>
+                  <th className="py-3 px-4">Team</th>
+                  <th className="py-3 px-4 text-right text-emerald-400 font-bold">Economy</th>
+                  <th className="py-3 px-4 text-right">Overs</th>
+                  <th className="py-3 px-4 text-right">Runs</th>
+                  <th className="py-3 px-4 text-right">Wickets</th>
+                  <th className="py-3 px-4 text-right">BBI</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border-custom/50 font-mono">
+                {bestEcoPlayers.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-10 text-center text-text-subtle font-sans italic">
+                      No qualifiers found (minimum 1 over bowled required).
+                    </td>
+                  </tr>
+                ) : (
+                  bestEcoPlayers.map((b, idx) => (
+                    <tr key={b.playerId} className="hover:bg-surface-elevated/40 transition-colors">
+                      <td className="py-3.5 px-4 text-center">
+                        <span className="font-bold text-text-subtle">{idx + 1}</span>
+                      </td>
+                      <td className="py-3.5 px-4 font-sans font-bold text-white text-sm">
+                        {b.playerName}
+                      </td>
+                      <td className="py-3.5 px-4 font-sans text-text-muted">{b.teamName}</td>
+                      <td className="py-3.5 px-4 text-right font-display text-base font-extrabold text-emerald-400">
+                        {b.economy.toFixed(2)}
+                      </td>
+                      <td className="py-3.5 px-4 text-right text-text">{b.overs}</td>
+                      <td className="py-3.5 px-4 text-right text-text-muted">{b.runsConceded}</td>
+                      <td className="py-3.5 px-4 text-right font-bold text-white">{b.wickets}</td>
+                      <td className="py-3.5 px-4 text-right text-text-muted">{b.bestBowlingFigures}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {/* PAGE 5: OVERVIEW & JOKER PERFORMANCE */}
+      {activeTab === 'overview' && (
+        <div className="space-y-6 animate-fade-in">
+          {jokerPerformances.length > 0 ? (
+            <div className="p-6 rounded-2xl bg-surface-card border border-purple-500/40 space-y-4 shadow-xl">
+              <div className="flex items-center gap-2 border-b border-border-custom pb-3">
+                <span className="text-xl">🃏</span>
+                <h3 className="text-sm font-bold text-white uppercase font-display tracking-wider">
+                  Joker Player Performance (Dual Representation)
+                </h3>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {jokerPerformances.map((jk) => (
+                  <div key={jk.playerId} className="p-4 rounded-xl bg-surface-elevated border border-border-custom space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-white text-sm">{jk.playerName}</span>
+                        <JokerBadge size="xs" />
+                      </div>
+                      <span className="text-[11px] font-mono text-purple-400 font-bold">
+                        {jk.combined.runs} runs • {jk.combined.wickets} wkts
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+                      <div className="p-2.5 rounded-lg bg-surface-subtle border border-border-custom/50">
+                        <span className="text-[10px] text-text-subtle block uppercase">For Team A</span>
+                        <span className="font-bold text-white">{jk.teamAStats.runs} runs ({jk.teamAStats.ballsFaced}b)</span>
+                      </div>
+                      <div className="p-2.5 rounded-lg bg-surface-subtle border border-border-custom/50">
+                        <span className="text-[10px] text-text-subtle block uppercase">For Team B</span>
+                        <span className="font-bold text-white">{jk.teamBStats.runs} runs ({jk.teamBStats.ballsFaced}b)</span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           ) : (
-            <p className="text-xs text-gray-500 py-6 text-center italic">
-              No batting data recorded yet.
-            </p>
-          )}
-        </div>
-
-        {/* Bowler Card Spotlight */}
-        <div className="p-5 rounded-3xl bg-gradient-to-b from-[#181E2E] to-[#121622] border border-amber-500/30 space-y-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
-              <Target className="w-3.5 h-3.5" />
-              Top Bowler Card
-            </span>
-            <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#0A0D14] text-gray-400">
-              Figures
-            </span>
-          </div>
-
-          {topBowlers[0] ? (
-            <div className="space-y-3">
-              <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-amber-600 to-amber-800 flex items-center justify-center text-base font-extrabold text-white shadow-lg">
-                  {topBowlers[0].playerName.slice(0, 2).toUpperCase()}
-                </div>
-                <div>
-                  <h4 className="text-base font-extrabold text-white">
-                    {topBowlers[0].playerName}
-                  </h4>
-                  <p className="text-xs text-gray-400">{topBowlers[0].teamName}</p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-4 gap-2 pt-2 border-t border-[#232B3B]">
-                <div className="p-2 rounded-xl bg-[#0A0D14] text-center">
-                  <p className="text-[10px] text-gray-500 uppercase">Overs</p>
-                  <p className="text-base font-black font-mono text-white">
-                    {topBowlers[0].overs}
-                  </p>
-                </div>
-                <div className="p-2 rounded-xl bg-[#0A0D14] text-center">
-                  <p className="text-[10px] text-gray-500 uppercase">Runs</p>
-                  <p className="text-base font-black font-mono text-gray-300">
-                    {topBowlers[0].runsConceded}
-                  </p>
-                </div>
-                <div className="p-2 rounded-xl bg-[#0A0D14] text-center">
-                  <p className="text-[10px] text-gray-500 uppercase">Wickets</p>
-                  <p className="text-base font-black font-mono text-amber-400">
-                    {topBowlers[0].wickets}
-                  </p>
-                </div>
-                <div className="p-2 rounded-xl bg-[#0A0D14] text-center">
-                  <p className="text-[10px] text-gray-500 uppercase">Econ</p>
-                  <p className="text-base font-black font-mono text-primary">
-                    {topBowlers[0].economy.toFixed(2)}
-                  </p>
-                </div>
-              </div>
+            <div className="p-8 text-center rounded-2xl bg-surface-card border border-border-custom text-text-muted text-xs">
+              No Joker players registered in this match lineup.
             </div>
-          ) : (
-            <p className="text-xs text-gray-500 py-6 text-center italic">
-              No bowling data recorded yet.
-            </p>
           )}
         </div>
-      </div>
-
-      {/* A. BATTING STATISTICS COMPLETE TABLE */}
-      <div className="space-y-2">
-        <h3 className="text-xs font-extrabold uppercase tracking-wider text-primary flex items-center justify-between">
-          <span>A. Batting Performance Registry</span>
-          <span className="text-[10px] text-gray-400 font-mono">Formula: SR = (R/B) × 100</span>
-        </h3>
-
-        <div className="overflow-x-auto rounded-2xl border border-[#232B3B] bg-[#0A0D14]">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-[#181E2E] text-gray-400 font-bold text-[11px] uppercase tracking-wider border-b border-[#232B3B]">
-              <tr>
-                <th className="py-2.5 px-3">Player</th>
-                <th className="py-2.5 px-3">Team</th>
-                <th className="py-2.5 px-3 text-right">Runs</th>
-                <th className="py-2.5 px-3 text-right">Balls</th>
-                <th className="py-2.5 px-3 text-right">SR</th>
-                <th className="py-2.5 px-3 text-right">HS</th>
-                <th className="py-2.5 px-3 text-right">4s</th>
-                <th className="py-2.5 px-3 text-right">6s</th>
-                <th className="py-2.5 px-3 text-right">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#232B3B]/60">
-              {topBatters.length === 0 ? (
-                <tr>
-                  <td colSpan={9} className="py-6 text-center text-gray-500 italic">
-                    No batting events recorded yet.
-                  </td>
-                </tr>
-              ) : (
-                topBatters.map((p) => (
-                  <tr key={p.playerId} className="hover:bg-[#181E2E]/50 transition-colors">
-                    <td className="py-2.5 px-3 font-bold text-white">{p.playerName}</td>
-                    <td className="py-2.5 px-3 text-gray-400 text-[11px]">{p.teamName}</td>
-                    <td className="py-2.5 px-3 text-right font-extrabold font-mono text-white">
-                      {p.runs}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono text-gray-400">
-                      {p.ballsFaced}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono text-primary font-bold">
-                      {p.strikeRate}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono text-gray-300">
-                      {p.highestScore}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono text-gray-400">{p.fours}</td>
-                    <td className="py-2.5 px-3 text-right font-mono text-gray-400">{p.sixes}</td>
-                    <td className="py-2.5 px-3 text-right text-[11px]">
-                      {p.isNotOut ? (
-                        <span className="text-primary font-bold">Not Out</span>
-                      ) : (
-                        <span className="text-gray-400">Out</span>
-                      )}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      {/* B. BOWLING STATISTICS COMPLETE TABLE */}
-      <div className="space-y-2 pt-2">
-        <h3 className="text-xs font-extrabold uppercase tracking-wider text-amber-400 flex items-center justify-between">
-          <span>B. Bowling Performance Registry</span>
-          <span className="text-[10px] text-gray-400 font-mono">Formula: Econ = (R/Balls) × 6</span>
-        </h3>
-
-        <div className="overflow-x-auto rounded-2xl border border-[#232B3B] bg-[#0A0D14]">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-[#181E2E] text-gray-400 font-bold text-[11px] uppercase tracking-wider border-b border-[#232B3B]">
-              <tr>
-                <th className="py-2.5 px-3">Bowler</th>
-                <th className="py-2.5 px-3">Team</th>
-                <th className="py-2.5 px-3 text-right">O</th>
-                <th className="py-2.5 px-3 text-right">M</th>
-                <th className="py-2.5 px-3 text-right">R</th>
-                <th className="py-2.5 px-3 text-right">W</th>
-                <th className="py-2.5 px-3 text-right">ECON</th>
-                <th className="py-2.5 px-3 text-right">Best</th>
-                <th className="py-2.5 px-3 text-right">WD</th>
-                <th className="py-2.5 px-3 text-right">NB</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#232B3B]/60">
-              {topBowlers.length === 0 ? (
-                <tr>
-                  <td colSpan={10} className="py-6 text-center text-gray-500 italic">
-                    No bowling events recorded yet.
-                  </td>
-                </tr>
-              ) : (
-                topBowlers.map((b) => (
-                  <tr key={b.playerId} className="hover:bg-[#181E2E]/50 transition-colors">
-                    <td className="py-2.5 px-3 font-bold text-white">{b.playerName}</td>
-                    <td className="py-2.5 px-3 text-gray-400 text-[11px]">{b.teamName}</td>
-                    <td className="py-2.5 px-3 text-right font-mono text-gray-300">{b.overs}</td>
-                    <td className="py-2.5 px-3 text-right font-mono text-gray-400">{b.maidens}</td>
-                    <td className="py-2.5 px-3 text-right font-mono text-gray-300 font-bold">
-                      {b.runsConceded}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono text-amber-400 font-black">
-                      {b.wickets}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono text-primary font-bold">
-                      {b.economy.toFixed(2)}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono text-gray-300">
-                      {b.bestBowlingFigures}
-                    </td>
-                    <td className="py-2.5 px-3 text-right font-mono text-gray-400">{b.wides}</td>
-                    <td className="py-2.5 px-3 text-right font-mono text-gray-400">{b.noBalls}</td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      )}
     </div>
   );
 };
-

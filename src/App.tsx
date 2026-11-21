@@ -13,9 +13,18 @@ import { SpectatorPage } from './pages/SpectatorPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { StatsView } from './components/stats/StatsView';
 import { MilestonePopup } from './components/milestones/MilestonePopup';
+import { WinnerAnnouncementModal } from './components/scoring/WinnerAnnouncementModal';
 
 function AppContent() {
-  const { activeMatch, loadMatchById, activeMilestone, dismissMilestone } = useCricket();
+  const {
+    activeMatch,
+    loadMatchById,
+    allMatches,
+    activeMilestone,
+    dismissMilestone,
+    completedMatchAnnouncement,
+    dismissWinnerAnnouncement
+  } = useCricket();
   const [currentView, setCurrentView] = useState<string>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [spectatorMatchId, setSpectatorMatchId] = useState<string | undefined>();
@@ -71,6 +80,13 @@ function AppContent() {
         onDismiss={dismissMilestone}
       />
 
+      {/* Official Match Concluded & Winner Announcement Modal */}
+      <WinnerAnnouncementModal
+        match={completedMatchAnnouncement}
+        onClose={dismissWinnerAnnouncement}
+        onNavigateToDashboard={() => handleNavigate('dashboard')}
+      />
+
       <div className="flex-1 flex max-w-7xl w-full mx-auto">
         {/* Desktop & Mobile Drawer Sidebar */}
         <Sidebar
@@ -90,13 +106,7 @@ function AppContent() {
           {currentView === 'players' && <Players />}
           {currentView === 'stats-overview' && (
             <div className="space-y-4">
-              {activeMatch ? (
-                <StatsView match={activeMatch} />
-              ) : (
-                <div className="p-12 text-center rounded-3xl bg-surface-card border border-border-custom text-text-muted text-xs">
-                  Please select or create a match to view live match statistics.
-                </div>
-              )}
+              <StatsView match={activeMatch || allMatches[0]} allMatches={allMatches} />
             </div>
           )}
           {currentView === 'settings' && <SettingsPage />}

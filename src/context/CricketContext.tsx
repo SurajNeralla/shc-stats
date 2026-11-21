@@ -28,6 +28,9 @@ interface CricketContextType {
   deleteBall: (ballId: string) => Promise<void>;
   swapStriker: () => Promise<void>;
   changeBowler: (bowlerId: string) => Promise<void>;
+  endMatch: (winnerTeamId?: string, customReason?: string) => Promise<void>;
+  completedMatchAnnouncement: Match | null;
+  dismissWinnerAnnouncement: () => void;
   startSecondInnings: (strikerId: string, nonStrikerId: string, bowlerId: string) => Promise<void>;
   applyDLSTarget: (revisedOvers: number, wicketsLost: number, oversBowled: number) => Promise<void>;
   clearAllPlayersDatabase: () => Promise<void>;
@@ -55,6 +58,7 @@ export const CricketProvider: React.FC<{ children: ReactNode }> = ({ children })
   const [theme, setTheme] = useState<'dark' | 'light'>('dark');
   const [isAudioMuted, setIsAudioMuted] = useState<boolean>(soundService.getMuted());
   const [activeMilestone, setActiveMilestone] = useState<MilestoneEvent | null>(null);
+  const [completedMatchAnnouncement, setCompletedMatchAnnouncement] = useState<Match | null>(null);
 
   // Network online/offline listener
   useEffect(() => {
@@ -182,6 +186,7 @@ export const CricketProvider: React.FC<{ children: ReactNode }> = ({ children })
       if (updatedMatch.result?.isCompleted) {
         confetti({ particleCount: 120, spread: 100, origin: { y: 0.6 } });
         soundService.playMilestoneCelebration();
+        setCompletedMatchAnnouncement(updatedMatch);
       }
 
       // Update in matches list
@@ -234,6 +239,75 @@ export const CricketProvider: React.FC<{ children: ReactNode }> = ({ children })
     const updated = CricketScoringEngine.changeBowler(activeMatch, bowlerId);
     setActiveMatchState(updated);
     await MatchService.saveMatch(updated);
+    setAllMatches((prev) => prev.map((m) => (m.id === updated.id ? updated : m)));
+  };
+
+  // End match manually (winning team at current game position is the winner)
+  const endMatch = async (winnerTeamId?: string, customReason?: string) => {
+    if (!activeMatch) return;
+    const inn1 = activeMatch.innings1;
+    const inn2 = activeMatch.innings2;
+    const teamA = activeMatch.teamA;
+    const teamB = activeMatch.teamB;
+
+    let winnerId = winnerTeamId;
+    let winnerName = '';
+    let margin = '';
+    let summary = '';
+
+    if (winnerId) {
+      const winnerTeam = teamA.id === winnerId ? teamA : teamB;
+      winnerName = winnerTeam.name;
+      margin = customReason || 'Match awarded / conceded';
+      summary = `${winnerName} won (${margin})!`;
+    } else if (inn2 && inn2.legalDeliveries > 0) {
+      if (inn2.totalRuns > inn1.totalRuns) {
+        const battingTeam = inn2.battingTeamId === teamA.id ? teamA : teamB;
+        const wicketsRem = Math.max(0, activeMatch.settings.wicketsPerInnings - inn2.totalWickets);
+        winnerId = battingTeam.id;
+        winnerName = battingTeam.name;
+        margin = `${wicketsRem} wicket${wicketsRem === 1 ? '' : 's'}`;
+        summary = `${winnerName} won by ${margin}!`;
+      } else if (inn2.totalRuns < inn1.totalRuns) {
+        const bowlingTeam = inn2.battingTeamId === teamA.id ? teamB : teamA;
+        const runDiff = inn1.totalRuns - inn2.totalRuns;
+        winnerId = bowlingTeam.id;
+        winnerName = bowlingTeam.name;
+        margin = `${runDiff} run${runDiff === 1 ? '' : 's'}`;
+        summary = `${winnerName} won by ${margin}!`;
+      } else {
+        margin = 'Match Tied';
+        summary = `Match Tied at ${inn1.totalRuns} runs!`;
+      }
+    } else {
+      const battingTeam = inn1.battingTeamId === teamA.id ? teamA : teamB;
+      winnerId = battingTeam.id;
+      winnerName = battingTeam.name;
+      margin = customReason || 'Declared winner on match position';
+      summary = `${winnerName} declared winner based on current game score!`;
+    }
+
+    const completedMatch: Match = {
+      ...activeMatch,
+      status: 'completed',
+      innings1: { ...inn1, isCompleted: true },
+      innings2: inn2 ? { ...inn2, isCompleted: true } : undefined,
+      result: {
+        isCompleted: true,
+        winnerTeamId: winnerId,
+        winnerTeamName: winnerName,
+        margin,
+        summary
+      },
+      updatedAt: new Date().toISOString()
+    };
+
+    setActiveMatchState(completedMatch);
+    await MatchService.saveMatch(completedMatch);
+    setAllMatches((prev) => prev.map((m) => (m.id === completedMatch.id ? completedMatch : m)));
+    setCompletedMatchAnnouncement(completedMatch);
+    confetti({ particleCount: 140, spread: 100, origin: { y: 0.6 } });
+    soundService.playMilestoneCelebration();
   };
 
   // Start 2nd innings
@@ -352,6 +426,9 @@ export const CricketProvider: React.FC<{ children: ReactNode }> = ({ children })
         deleteBall,
         swapStriker,
         changeBowler,
+        endMatch,
+        completedMatchAnnouncement,
+        dismissWinnerAnnouncement: () => setCompletedMatchAnnouncement(null),
         startSecondInnings,
         applyDLSTarget,
         clearAllPlayersDatabase,

@@ -224,9 +224,13 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
     };
   }, [allMatches]);
 
-  // Featured match priority: activeMatch -> first live match -> first completed match -> undefined
+  // Featured match priority: first live match -> activeMatch -> most recent completed match -> allMatches[0]
   const featuredMatch: Match | undefined =
-    activeMatch || (liveMatches.length > 0 ? liveMatches[0] : allMatches[0]);
+    liveMatches.length > 0 ? liveMatches[0] : (activeMatch || completedMatches[0] || allMatches[0]);
+
+  const isFeaturedConcluded = Boolean(
+    featuredMatch && (featuredMatch.status === 'completed' || featuredMatch.result?.isCompleted)
+  );
 
   const handleOpenMatch = (match: Match) => {
     setActiveMatch(match);
@@ -463,8 +467,91 @@ export const Dashboard: React.FC<DashboardProps> = ({ onNavigate }) => {
               </span>
             </div>
 
-            {/* High-Impact Live Broadcast Card */}
-            {featuredMatch && featuredInn && featuredBattingTeam && featuredBowlingTeam ? (
+            {/* Match Concluded Announcement Card or Live Broadcast Card */}
+            {featuredMatch && isFeaturedConcluded ? (
+              <div className="bg-surface-card rounded-2xl border-2 border-primary/30 p-6 md:p-8 space-y-6 shadow-xl relative overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between text-xs pb-4 border-b border-border-custom gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-primary/20 text-primary border border-primary/40 font-mono text-[11px] font-bold uppercase tracking-wider">
+                      🏆 Match Concluded
+                    </span>
+                    <span className="font-medium text-white">
+                      {featuredMatch.tournamentName || featuredMatch.name} ({featuredMatch.format})
+                    </span>
+                  </div>
+                  <span className="font-mono text-xs text-text-muted">{featuredMatch.venue || 'Stadium'}</span>
+                </div>
+
+                {/* Winner Callout */}
+                <div className="p-5 rounded-2xl bg-primary/10 border border-primary/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1">
+                    <span className="text-[10px] font-mono uppercase text-primary font-bold tracking-wider block">
+                      OFFICIAL TOURNAMENT RESULT
+                    </span>
+                    <h3 className="font-display text-xl md:text-2xl font-bold text-white uppercase tracking-tight">
+                      {featuredMatch.result?.summary || `${featuredMatch.result?.winnerTeamName || 'Winner'} won by ${featuredMatch.result?.margin || 'runs'}`}
+                    </h3>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => handleOpenMatch(featuredMatch)}
+                      className="px-4 py-2 rounded-xl bg-primary hover:bg-primary-hover text-white text-xs font-bold transition-all shadow-md shadow-primary/30"
+                    >
+                      View Full Scorecard
+                    </button>
+                    <button
+                      onClick={() => onNavigate('spectator', featuredMatch.id)}
+                      className="px-3 py-2 rounded-xl bg-surface-elevated hover:bg-surface-subtle text-text text-xs font-semibold border border-border-custom transition-all"
+                    >
+                      Overlay
+                    </button>
+                  </div>
+                </div>
+
+                {/* Scores Grid */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="p-4 rounded-xl bg-surface-subtle border border-border-custom flex items-center justify-between">
+                    <div>
+                      <span className="font-mono text-[10px] text-text-subtle uppercase block">{featuredMatch.teamA.name}</span>
+                      <span className="font-display text-2xl font-bold text-white">
+                        {featuredMatch.innings1.battingTeamId === featuredMatch.teamA.id
+                          ? `${featuredMatch.innings1.totalRuns}/${featuredMatch.innings1.totalWickets}`
+                          : featuredMatch.innings2
+                          ? `${featuredMatch.innings2.totalRuns}/${featuredMatch.innings2.totalWickets}`
+                          : 'Yet to bat'}
+                      </span>
+                    </div>
+                    <span className="text-xs font-mono text-text-muted">
+                      {featuredMatch.innings1.battingTeamId === featuredMatch.teamA.id
+                        ? `${featuredMatch.innings1.oversFormatted} ov`
+                        : featuredMatch.innings2
+                        ? `${featuredMatch.innings2.oversFormatted} ov`
+                        : ''}
+                    </span>
+                  </div>
+
+                  <div className="p-4 rounded-xl bg-surface-subtle border border-border-custom flex items-center justify-between">
+                    <div>
+                      <span className="font-mono text-[10px] text-text-subtle uppercase block">{featuredMatch.teamB.name}</span>
+                      <span className="font-display text-2xl font-bold text-white">
+                        {featuredMatch.innings1.battingTeamId === featuredMatch.teamB.id
+                          ? `${featuredMatch.innings1.totalRuns}/${featuredMatch.innings1.totalWickets}`
+                          : featuredMatch.innings2
+                          ? `${featuredMatch.innings2.totalRuns}/${featuredMatch.innings2.totalWickets}`
+                          : 'Yet to bat'}
+                      </span>
+                    </div>
+                    <span className="text-xs font-mono text-text-muted">
+                      {featuredMatch.innings1.battingTeamId === featuredMatch.teamB.id
+                        ? `${featuredMatch.innings1.oversFormatted} ov`
+                        : featuredMatch.innings2
+                        ? `${featuredMatch.innings2.oversFormatted} ov`
+                        : ''}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            ) : featuredMatch && featuredInn && featuredBattingTeam && featuredBowlingTeam ? (
               <div className="bg-surface-card rounded-2xl border border-border-custom p-6 md:p-8 space-y-6 shadow-xl">
                 {/* Header Meta */}
                 <div className="flex flex-wrap items-center justify-between text-xs pb-4 border-b border-border-custom gap-2">
