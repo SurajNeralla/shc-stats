@@ -1,24 +1,84 @@
 import { Player, PlayerRole, PlayerCareerStats } from '../types/cricket';
 import { storageService } from './storageService';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
+
+function generateUUID(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
 
 export class PlayerService {
   public static async getAllPlayers(): Promise<Player[]> {
+    // 1. Fetch from cloud Supabase if online
+    if (isSupabaseConfigured) {
+      try {
+        const { data, error } = await supabase.from('players').select('*');
+        if (!error && data) {
+          const remotePlayers: Player[] = data.map((r: any) => ({
+            id: r.id,
+            name: r.name,
+            shortName: r.short_name || undefined,
+            role: r.role,
+            jerseyNumber: r.jersey_number || undefined,
+            battingStyle: r.batting_style || undefined,
+            bowlingStyle: r.bowling_style || undefined,
+            teamId: r.team_id || undefined,
+            createdAt: r.created_at
+          }));
+
+          // Cache fresh remote players locally for offline access
+          for (const p of remotePlayers) {
+            await storageService.savePlayer(p);
+          }
+          return remotePlayers;
+        }
+      } catch (err) {
+        console.warn('Failed to load players from Supabase, falling back to local:', err);
+      }
+    }
+
+    // 2. Fallback to local IndexedDB & LocalStorage
     return await storageService.getAllPlayers();
   }
 
   public static async savePlayer(player: Player): Promise<void> {
+    // 1. Save locally
     await storageService.savePlayer(player);
+
+    // 2. Sync to Supabase cloud
+    if (isSupabaseConfigured) {
+      try {
+        await supabase.from('players').upsert({
+          id: player.id,
+          name: player.name,
+          short_name: player.shortName || player.name.split(' ')[0],
+          role: player.role,
+          jersey_number: player.jerseyNumber || null,
+          batting_style: player.battingStyle || 'Right-hand bat',
+          bowling_style: player.bowlingStyle || 'Right-arm fast',
+          team_id: player.teamId || null
+        });
+      } catch (err) {
+        console.warn('Failed to sync player to Supabase:', err);
+      }
+    }
   }
 
   public static async updatePlayer(player: Player): Promise<void> {
-    await storageService.savePlayer(player);
+    await this.savePlayer(player);
   }
 
   public static async updatePlayerStats(
     playerId: string,
     customStats: Partial<PlayerCareerStats>
   ): Promise<Player | null> {
-    const players = await storageService.getAllPlayers();
+    const players = await this.getAllPlayers();
     const target = players.find((p) => p.id === playerId);
     if (!target) return null;
 
@@ -29,12 +89,19 @@ export class PlayerService {
         ...customStats
       }
     };
-    await storageService.savePlayer(updated);
+    await this.savePlayer(updated);
     return updated;
   }
 
   public static async deletePlayer(id: string): Promise<void> {
     await storageService.deletePlayer(id);
+    if (isSupabaseConfigured) {
+      try {
+        await supabase.from('players').delete().eq('id', id);
+      } catch (err) {
+        console.warn('Failed to delete player from Supabase:', err);
+      }
+    }
   }
 
   public static createPlayer(
@@ -43,7 +110,7 @@ export class PlayerService {
     jerseyNumber?: number
   ): Player {
     return {
-      id: `p_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      id: generateUUID(),
       name: name.trim(),
       role,
       jerseyNumber,
