@@ -1,15 +1,18 @@
 /// <reference types="vite/client" />
 import { createClient } from '@supabase/supabase-js';
 
-// Supabase configuration - falls back gracefully to local IndexedDB mode if env vars not provided
+// Supabase configuration - automatically connects to live database with optional env overrides
 const metaEnv = (import.meta as any).env || {};
-const supabaseUrl = metaEnv.VITE_SUPABASE_URL || 'https://placeholder-project.supabase.co';
-const supabaseAnonKey = metaEnv.VITE_SUPABASE_ANON_KEY || 'placeholder-anon-key';
+const defaultSupabaseUrl = 'https://lgxiblgnnanibldmnamm.supabase.co';
+const defaultSupabaseAnonKey = 'sb_publishable_EgGsrBux7MxQxoTZnh-rMA_7oeVBXDw';
+
+const supabaseUrl = metaEnv.VITE_SUPABASE_URL || defaultSupabaseUrl;
+const supabaseAnonKey = metaEnv.VITE_SUPABASE_ANON_KEY || defaultSupabaseAnonKey;
 
 export const isSupabaseConfigured = Boolean(
-  metaEnv.VITE_SUPABASE_URL &&
-  metaEnv.VITE_SUPABASE_ANON_KEY &&
-  !metaEnv.VITE_SUPABASE_URL.includes('placeholder')
+  supabaseUrl &&
+  supabaseAnonKey &&
+  !supabaseUrl.includes('placeholder')
 );
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
