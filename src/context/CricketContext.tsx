@@ -9,6 +9,7 @@ import { storageService } from '../services/storageService';
 import { soundService } from '../services/soundService';
 import { MilestoneDetector, MilestoneEvent } from '../engine/milestoneDetector';
 import { DLSCalculator } from '../engine/dlsCalculator';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import confetti from 'canvas-confetti';
 
 interface CricketContextType {
@@ -108,6 +109,16 @@ export const CricketProvider: React.FC<{ children: ReactNode }> = ({ children })
 
   const clearEntireDatabase = async () => {
     await storageService.clearEntireDatabase();
+    if (isSupabaseConfigured) {
+      try {
+        const tables = ['ball_events', 'innings', 'match_players', 'matches', 'team_players', 'players', 'teams'];
+        for (const t of tables) {
+          await supabase.from(t).delete().neq('id', '00000000-0000-0000-0000-000000000000');
+        }
+      } catch (e) {
+        console.warn('Could not wipe remote supabase:', e);
+      }
+    }
     setActiveMatchState(null);
     setAllMatches([]);
     await refreshMatches();
