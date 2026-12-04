@@ -1,0 +1,533 @@
+import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import {
+  BallEvent,
+  DismissalType,
+  ExtraType,
+  Innings,
+  Match,
+  MatchFormat,
+  Player,
+  Team,
+  Tournament,
+  TournamentFixture
+} from '../types';
+
+interface GullyStoreContextType {
+  matches: Match[];
+  teams: Team[];
+  tournaments: Tournament[];
+  activeMatchId: string | null;
+  activeMatch: Match | null;
+  setActiveMatchId: (id: string | null) => void;
+  createTeam: (name: string, playerNames?: string[]) => Team;
+  addPlayerToTeam: (teamId: string, playerName: string) => void;
+  deleteTeam: (teamId: string) => void;
+  startNewMatch: (params: {
+    teamAName: string;
+    teamBName: string;
+    teamAPlayers: string[];
+    teamBPlayers: string[];
+    format: MatchFormat;
+    overs: number;
+    tossWinner: 'A' | 'B';
+    tossDecision: 'bat' | 'bowl';
+    tournamentId?: string;
+  }) => Match;
+  recordBall: (input: {
+    runs: number;
+    extraType?: ExtraType;
+    isWicket?: boolean;
+    dismissalType?: DismissalType;
+    fielderId?: string;
+    incomingBatterId?: string;
+  }) => void;
+  undoLastBall: () => void;
+  swapStrike: () => void;
+  changeBowler: (bowlerId: string) => void;
+  startSecondInnings: () => void;
+  endMatch: () => void;
+  createTournament: (params: {
+    name: string;
+    kind: 'Tournaments' | 'Series';
+    format: MatchFormat;
+    overs: number;
+    teamIds: string[];
+  }) => Tournament;
+}
+
+const STORAGE_KEY = 'gully_cricket_scorer_v1';
+
+const GullyStoreContext = createContext<GullyStoreContextType | undefined>(undefined);
+
+function uid(prefix = 'id'): string {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+export const GullyStoreProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
+  const [matches, setMatches] = useState<Match[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      return raw ? JSON.parse(raw).matches || [] : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [teams, setTeams] = useState<Team[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      return raw ? JSON.parse(raw).teams || [] : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [tournaments, setTournaments] = useState<Tournament[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      return raw ? JSON.parse(raw).tournaments || [] : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ matches, teams, tournaments }));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [matches, teams, tournaments]);
+
+  const activeMatch = matches.find((m) => m.id === activeMatchId) || null;
+
+  const createTeam = (name: string, playerNames: string[] = []): Team => {
+    const cleanName = name.trim();
+    const existing = teams.find((t) => t.name.toLowerCase() === cleanName.toLowerCase());
+    if (existing) return existing;
+
+    const newTeam: Team = {
+      id: uid('team'),
+      name: cleanName,
+      players: playerNames
+        .map((p) => p.trim())
+        .filter(Boolean)
+        .map((p) => ({ id: uid('p'), name: p })),
+      createdAt: new Date().toISOString()
+    };
+    setTeams((prev) => [newTeam, ...prev]);
+    return newTeam;
+  };
+
+  const addPlayerToTeam = (teamId: string, playerName: string) => {
+    const clean = playerName.trim();
+    if (!clean) return;
+    setTeams((prev) =>
+      prev.map((t) =>
+        t.id === teamId
+          ? { ...t, players: [...t.players, { id: uid('p'), name: clean }] }
+          : t
+      )
+    );
+  };
+
+  const deleteTeam = (teamId: string) => {
+    setTeams((prev) => prev.filter((t) => t.id !== teamId));
+  };
+
+  const startNewMatch = (params: {
+    teamAName: string;
+    teamBName: string;
+    teamAPlayers: string[];
+    teamBPlayers: string[];
+    format: MatchFormat;
+    overs: number;
+    tossWinner: 'A' | 'B';
+    tossDecision: 'bat' | 'bowl';
+    tournamentId?: string;
+  }): Match => {
+    const ensurePlayers = (names: string[], prefix: string): Player[] => {
+      const cleaned = names.map((n) => n.trim()).filter(Boolean);
+      if (cleaned.length >= 2) {
+        return cleaned.map((n) => ({ id: uid('p'), name: n }));
+      }
+      return [
+        { id: uid('p'), name: `${prefix} Batter 1` },
+        { id: uid('p'), name: `${prefix} Batter 2` },
+        { id: uid('p'), name: `${prefix} Bowler 1` }
+      ];
+    };
+
+    const teamA: Team = {
+      id: uid('team'),
+      name: params.teamAName.trim() || 'Team A',
+      players: ensurePlayers(params.teamAPlayers, 'Team A'),
+      createdAt: new Date().toISOString()
+    };
+
+    const teamB: Team = {
+      id: uid('team'),
+      name: params.teamBName.trim() || 'Team B',
+      players: ensurePlayers(params.teamBPlayers, 'Team B'),
+      createdAt: new Date().toISOString()
+    };
+
+    // Save teams automatically if not already saved
+    setTeams((prev) => {
+      const next = [...prev];
+      if (!next.some((t) => t.name.toLowerCase() === teamA.name.toLowerCase())) next.unshift(teamA);
+      if (!next.some((t) => t.name.toLowerCase() === teamB.name.toLowerCase())) next.unshift(teamB);
+      return next;
+    });
+
+    const tossWinnerId = params.tossWinner === 'A' ? teamA.id : teamB.id;
+    const firstBattingTeam =
+      (params.tossWinner === 'A' && params.tossDecision === 'bat') ||
+      (params.tossWinner === 'B' && params.tossDecision === 'bowl')
+        ? teamA
+        : teamB;
+    const firstBowlingTeam = firstBattingTeam.id === teamA.id ? teamB : teamA;
+
+    const innings1: Innings = {
+      inningsNumber: 1,
+      battingTeamId: firstBattingTeam.id,
+      bowlingTeamId: firstBowlingTeam.id,
+      totalRuns: 0,
+      wickets: 0,
+      legalBalls: 0,
+      balls: [],
+      strikerId: firstBattingTeam.players[0].id,
+      nonStrikerId: firstBattingTeam.players[1].id,
+      bowlerId: firstBowlingTeam.players[0].id,
+      isCompleted: false
+    };
+
+    const newMatch: Match = {
+      id: uid('match'),
+      format: params.format,
+      overs: params.format === 'Test' ? 90 : params.overs,
+      teamA,
+      teamB,
+      tossWinnerId,
+      tossDecision: params.tossDecision,
+      status: 'live',
+      currentInnings: 1,
+      innings1,
+      tournamentId: params.tournamentId,
+      createdAt: new Date().toISOString()
+    };
+
+    setMatches((prev) => [newMatch, ...prev]);
+    setActiveMatchId(newMatch.id);
+    return newMatch;
+  };
+
+  const updateActiveMatch = (updater: (m: Match) => Match) => {
+    setMatches((prev) => prev.map((m) => (m.id === activeMatchId ? updater(m) : m)));
+  };
+
+  const recordBall = (input: {
+    runs: number;
+    extraType?: ExtraType;
+    isWicket?: boolean;
+    dismissalType?: DismissalType;
+    fielderId?: string;
+    incomingBatterId?: string;
+  }) => {
+    if (!activeMatch || activeMatch.status === 'completed') return;
+
+    updateActiveMatch((m) => {
+      const innKey = m.currentInnings === 1 ? 'innings1' : 'innings2';
+      const inn = m[innKey];
+      if (!inn || inn.isCompleted) return m;
+
+      const extraType = input.extraType || 'none';
+      const isLegal = extraType !== 'wide' && extraType !== 'noBall';
+      const extraRuns = extraType === 'wide' || extraType === 'noBall' ? 1 : 0;
+      const totalBallRuns = input.runs + extraRuns;
+
+      const over = Math.floor(inn.legalBalls / 6);
+      const ballNum = (inn.legalBalls % 6) + (isLegal ? 1 : 0);
+
+      const newBall: BallEvent = {
+        id: uid('ball'),
+        over,
+        ball: ballNum,
+        strikerId: inn.strikerId,
+        nonStrikerId: inn.nonStrikerId,
+        bowlerId: inn.bowlerId,
+        runs: input.runs,
+        extraType,
+        extraRuns,
+        isLegal,
+        isWicket: Boolean(input.isWicket),
+        dismissalType: input.dismissalType,
+        fielderId: input.fielderId,
+        dismissedPlayerId: input.isWicket ? inn.strikerId : undefined,
+        timestamp: Date.now()
+      };
+
+      const nextLegalBalls = inn.legalBalls + (isLegal ? 1 : 0);
+      const nextRuns = inn.totalRuns + totalBallRuns;
+      const nextWickets = inn.wickets + (input.isWicket ? 1 : 0);
+
+      let nextStriker = inn.strikerId;
+      let nextNonStriker = inn.nonStrikerId;
+
+      if (input.isWicket && input.incomingBatterId) {
+        nextStriker = input.incomingBatterId;
+      } else if (input.runs % 2 === 1) {
+        nextStriker = inn.nonStrikerId;
+        nextNonStriker = inn.strikerId;
+      }
+
+      if (isLegal && nextLegalBalls % 6 === 0) {
+        const tmp = nextStriker;
+        nextStriker = nextNonStriker;
+        nextNonStriker = tmp;
+      }
+
+      const battingTeam = inn.battingTeamId === m.teamA.id ? m.teamA : m.teamB;
+      const maxWickets = Math.max(1, battingTeam.players.length - 1);
+      const maxBalls = m.overs * 6;
+      const target = m.innings1.totalRuns + 1;
+
+      const isAllOut = nextWickets >= maxWickets;
+      const isOversDone = m.format === 'Limited overs' && nextLegalBalls >= maxBalls;
+      const isTargetChased = m.currentInnings === 2 && nextRuns >= target;
+
+      const updatedInn: Innings = {
+        ...inn,
+        totalRuns: nextRuns,
+        wickets: nextWickets,
+        legalBalls: nextLegalBalls,
+        balls: [...inn.balls, newBall],
+        strikerId: nextStriker,
+        nonStrikerId: nextNonStriker,
+        isCompleted: isAllOut || isOversDone || isTargetChased
+      };
+
+      let nextStatus = m.status;
+      let winnerTeamId = m.winnerTeamId;
+      let resultText = m.resultText;
+
+      if (m.currentInnings === 2 && updatedInn.isCompleted) {
+        nextStatus = 'completed';
+        const chasingTeam = updatedInn.battingTeamId === m.teamA.id ? m.teamA : m.teamB;
+        const defendingTeam = updatedInn.bowlingTeamId === m.teamA.id ? m.teamA : m.teamB;
+
+        if (updatedInn.totalRuns >= target) {
+          const wktsLeft = Math.max(1, maxWickets - updatedInn.wickets);
+          winnerTeamId = chasingTeam.id;
+          resultText = `${chasingTeam.name} won by ${wktsLeft} wicket${wktsLeft === 1 ? '' : 's'}`;
+        } else if (updatedInn.totalRuns === m.innings1.totalRuns) {
+          resultText = 'Match Tied';
+        } else {
+          const runDiff = m.innings1.totalRuns - updatedInn.totalRuns;
+          winnerTeamId = defendingTeam.id;
+          resultText = `${defendingTeam.name} won by ${runDiff} run${runDiff === 1 ? '' : 's'}`;
+        }
+      }
+
+      return {
+        ...m,
+        [innKey]: updatedInn,
+        status: nextStatus,
+        winnerTeamId,
+        resultText
+      };
+    });
+  };
+
+  const undoLastBall = () => {
+    if (!activeMatch) return;
+    updateActiveMatch((m) => {
+      const innKey = m.currentInnings === 1 ? 'innings1' : 'innings2';
+      const inn = m[innKey];
+      if (!inn || inn.balls.length === 0) return m;
+
+      const last = inn.balls[inn.balls.length - 1];
+      const remaining = inn.balls.slice(0, -1);
+
+      const updatedInn: Innings = {
+        ...inn,
+        totalRuns: Math.max(0, inn.totalRuns - (last.runs + last.extraRuns)),
+        wickets: Math.max(0, inn.wickets - (last.isWicket ? 1 : 0)),
+        legalBalls: Math.max(0, inn.legalBalls - (last.isLegal ? 1 : 0)),
+        balls: remaining,
+        strikerId: last.strikerId,
+        nonStrikerId: last.nonStrikerId,
+        bowlerId: last.bowlerId,
+        isCompleted: false
+      };
+
+      return {
+        ...m,
+        [innKey]: updatedInn,
+        status: 'live',
+        winnerTeamId: undefined,
+        resultText: undefined
+      };
+    });
+  };
+
+  const swapStrike = () => {
+    if (!activeMatch) return;
+    updateActiveMatch((m) => {
+      const innKey = m.currentInnings === 1 ? 'innings1' : 'innings2';
+      const inn = m[innKey];
+      if (!inn) return m;
+      return {
+        ...m,
+        [innKey]: {
+          ...inn,
+          strikerId: inn.nonStrikerId,
+          nonStrikerId: inn.strikerId
+        }
+      };
+    });
+  };
+
+  const changeBowler = (bowlerId: string) => {
+    if (!activeMatch) return;
+    updateActiveMatch((m) => {
+      const innKey = m.currentInnings === 1 ? 'innings1' : 'innings2';
+      const inn = m[innKey];
+      if (!inn) return m;
+      return {
+        ...m,
+        [innKey]: { ...inn, bowlerId }
+      };
+    });
+  };
+
+  const startSecondInnings = () => {
+    if (!activeMatch || activeMatch.currentInnings === 2) return;
+    updateActiveMatch((m) => {
+      const secondBat = m.innings1.bowlingTeamId === m.teamA.id ? m.teamA : m.teamB;
+      const secondBowl = m.innings1.battingTeamId === m.teamA.id ? m.teamA : m.teamB;
+
+      const innings2: Innings = {
+        inningsNumber: 2,
+        battingTeamId: secondBat.id,
+        bowlingTeamId: secondBowl.id,
+        totalRuns: 0,
+        wickets: 0,
+        legalBalls: 0,
+        balls: [],
+        strikerId: secondBat.players[0].id,
+        nonStrikerId: secondBat.players[1].id,
+        bowlerId: secondBowl.players[0].id,
+        isCompleted: false
+      };
+
+      return {
+        ...m,
+        currentInnings: 2,
+        innings1: { ...m.innings1, isCompleted: true },
+        innings2
+      };
+    });
+  };
+
+  const endMatch = () => {
+    if (!activeMatch) return;
+    updateActiveMatch((m) => {
+      let winnerTeamId = m.winnerTeamId;
+      let resultText = m.resultText || 'Match Completed';
+
+      if (m.innings2) {
+        const chasing = m.innings2.battingTeamId === m.teamA.id ? m.teamA : m.teamB;
+        const defending = m.innings2.bowlingTeamId === m.teamA.id ? m.teamA : m.teamB;
+        if (m.innings2.totalRuns > m.innings1.totalRuns) {
+          winnerTeamId = chasing.id;
+          resultText = `${chasing.name} won`;
+        } else if (m.innings2.totalRuns < m.innings1.totalRuns) {
+          winnerTeamId = defending.id;
+          resultText = `${defending.name} won`;
+        } else {
+          resultText = 'Match Tied';
+        }
+      } else {
+        const bat = m.innings1.battingTeamId === m.teamA.id ? m.teamA : m.teamB;
+        winnerTeamId = bat.id;
+        resultText = `${bat.name} won`;
+      }
+
+      return {
+        ...m,
+        status: 'completed',
+        winnerTeamId,
+        resultText
+      };
+    });
+  };
+
+  const createTournament = (params: {
+    name: string;
+    kind: 'Tournaments' | 'Series';
+    format: MatchFormat;
+    overs: number;
+    teamIds: string[];
+  }): Tournament => {
+    const fixtures: TournamentFixture[] = [];
+    for (let i = 0; i < params.teamIds.length; i++) {
+      for (let j = i + 1; j < params.teamIds.length; j++) {
+        fixtures.push({
+          id: uid('fix'),
+          teamAId: params.teamIds[i],
+          teamBId: params.teamIds[j],
+          status: 'upcoming'
+        });
+      }
+    }
+
+    const newT: Tournament = {
+      id: uid('tour'),
+      name: params.name.trim(),
+      kind: params.kind,
+      format: params.format,
+      overs: params.overs,
+      teamIds: params.teamIds,
+      fixtures,
+      createdAt: new Date().toISOString()
+    };
+
+    setTournaments((prev) => [newT, ...prev]);
+    return newT;
+  };
+
+  return (
+    <GullyStoreContext.Provider
+      value={{
+        matches,
+        teams,
+        tournaments,
+        activeMatchId,
+        activeMatch,
+        setActiveMatchId,
+        createTeam,
+        addPlayerToTeam,
+        deleteTeam,
+        startNewMatch,
+        recordBall,
+        undoLastBall,
+        swapStrike,
+        changeBowler,
+        startSecondInnings,
+        endMatch,
+        createTournament
+      }}
+    >
+      {children}
+    </GullyStoreContext.Provider>
+  );
+};
+
+export const useGullyStore = () => {
+  const ctx = useContext(GullyStoreContext);
+  if (!ctx) throw new Error('useGullyStore must be used within GullyStoreProvider');
+  return ctx;
+};

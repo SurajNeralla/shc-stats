@@ -1,0 +1,433 @@
+import React, { useState, useEffect } from 'react';
+import { useGullyStore } from '../store/useGullyStore';
+import { DismissalType, ExtraType } from '../types';
+import { ArrowLeft, Mic, MicOff, RotateCcw, ArrowLeftRight, Trophy } from 'lucide-react';
+
+interface ScoringViewProps {
+  onBack: () => void;
+  readOnly?: boolean;
+}
+
+export const ScoringView: React.FC<ScoringViewProps> = ({ onBack, readOnly = false }) => {
+  const {
+    activeMatch,
+    recordBall,
+    undoLastBall,
+    swapStrike,
+    changeBowler,
+    startSecondInnings,
+    endMatch
+  } = useGullyStore();
+
+  const [selectedExtra, setSelectedExtra] = useState<ExtraType>('none');
+  const [showWicketModal, setShowWicketModal] = useState(false);
+  const [showBowlerModal, setShowBowlerModal] = useState(false);
+  const [dismissalType, setDismissalType] = useState<DismissalType>('bowled');
+  const [incomingBatterId, setIncomingBatterId] = useState<string>('');
+  const [isListening, setIsListening] = useState(false);
+  const [voiceToast, setVoiceToast] = useState<string | null>(null);
+
+  if (!activeMatch) return null;
+
+  const inn = activeMatch.currentInnings === 1 ? activeMatch.innings1 : activeMatch.innings2 || activeMatch.innings1;
+  const battingTeam = inn.battingTeamId === activeMatch.teamA.id ? activeMatch.teamA : activeMatch.teamB;
+  const bowlingTeam = inn.battingTeamId === activeMatch.teamA.id ? activeMatch.teamB : activeMatch.teamA;
+
+  const striker = battingTeam.players.find((p) => p.id === inn.strikerId);
+  const nonStriker = battingTeam.players.find((p) => p.id === inn.nonStrikerId);
+  const bowler = bowlingTeam.players.find((p) => p.id === inn.bowlerId);
+
+  const oversText = `${Math.floor(inn.legalBalls / 6)}.${inn.legalBalls % 6}`;
+  const currentOverNum = Math.floor(inn.legalBalls / 6);
+  const currentOverBalls = inn.balls.filter((b) => b.over === currentOverNum);
+
+  const availableBatters = battingTeam.players.filter(
+    (p) => p.id !== inn.strikerId && p.id !== inn.nonStrikerId
+  );
+
+  const showVoiceFeedback = (msg: string) => {
+    setVoiceToast(msg);
+    setTimeout(() => setVoiceToast(null), 2000);
+  };
+
+  // Web Speech API voice scoring
+  const toggleVoice = () => {
+    if (readOnly || activeMatch.status === 'completed') return;
+    const SpeechRecognition =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      showVoiceFeedback('Voice not supported on this browser');
+      return;
+    }
+
+    if (isListening) {
+      setIsListening(false);
+      return;
+    }
+
+    const recognition = new SpeechRecognition();
+    recognition.lang = 'en-IN';
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 1;
+
+    setIsListening(true);
+    recognition.onresult = (event: any) => {
+      const transcript = event.results[0][0].transcript.toLowerCase().trim();
+      showVoiceFeedback(`Heard: "${transcript}"`);
+
+      if (transcript.includes('four') || transcript.includes('4')) {
+        recordBall({ runs: 4, extraType: selectedExtra });
+        setSelectedExtra('none');
+      } else if (transcript.includes('six') || transcript.includes('6')) {
+        recordBall({ runs: 6, extraType: selectedExtra });
+        setSelectedExtra('none');
+      } else if (transcript.includes('wide')) {
+        recordBall({ runs: 0, extraType: 'wide' });
+      } else if (transcript.includes('no ball')) {
+        recordBall({ runs: 0, extraType: 'noBall' });
+      } else if (transcript.includes('out') || transcript.includes('wicket')) {
+        setShowWicketModal(true);
+      } else if (transcript.includes('single') || transcript.includes('one') || transcript.includes('1')) {
+        recordBall({ runs: 1, extraType: selectedExtra });
+        setSelectedExtra('none');
+      } else if (transcript.includes('two') || transcript.includes('2')) {
+        recordBall({ runs: 2, extraType: selectedExtra });
+        setSelectedExtra('none');
+      } else if (transcript.includes('three') || transcript.includes('3')) {
+        recordBall({ runs: 3, extraType: selectedExtra });
+        setSelectedExtra('none');
+      } else if (transcript.includes('dot') || transcript.includes('zero') || transcript.includes('0')) {
+        recordBall({ runs: 0, extraType: selectedExtra });
+        setSelectedExtra('none');
+      }
+      setIsListening(false);
+    };
+    recognition.onerror = () => setIsListening(false);
+    recognition.onend = () => setIsListening(false);
+    recognition.start();
+  };
+
+  useEffect(() => {
+    if (availableBatters.length > 0 && !incomingBatterId) {
+      setIncomingBatterId(availableBatters[0].id);
+    }
+  }, [availableBatters, incomingBatterId]);
+
+  const handleRun = (runs: number) => {
+    if (readOnly || activeMatch.status === 'completed' || inn.isCompleted) return;
+    recordBall({ runs, extraType: selectedExtra });
+    setSelectedExtra('none');
+  };
+
+  return (
+    <div className="space-y-4 pb-24">
+      {/* Top Bar */}
+      <div className="flex items-center justify-between">
+        <button
+          onClick={onBack}
+          className="flex items-center gap-1.5 text-sm text-zinc-400 hover:text-white transition-colors"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Back</span>
+        </button>
+        <div className="flex items-center gap-2">
+          <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-zinc-900 border border-zinc-800 text-zinc-300">
+            {activeMatch.format}
+          </span>
+          {!readOnly && activeMatch.status === 'live' && (
+            <button
+              onClick={endMatch}
+              className="px-3 py-1 rounded-full text-xs font-semibold bg-zinc-900 border border-zinc-700 text-zinc-200 hover:bg-zinc-800 flex items-center gap-1"
+            >
+              <Trophy className="w-3.5 h-3.5 text-amber-400" />
+              <span>End</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Scoreboard Card */}
+      <div className="p-5 rounded-2xl bg-[#111116] border border-zinc-800/80 space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-xs text-zinc-400 uppercase tracking-wider font-semibold">
+              {battingTeam.name} • Innings {inn.inningsNumber}
+            </p>
+            <div className="flex items-baseline gap-2.5 mt-1">
+              <span className="text-5xl font-bold text-white tracking-tight">
+                {inn.totalRuns}/{inn.wickets}
+              </span>
+              <span className="text-lg text-zinc-400 font-medium">({oversText} ov)</span>
+            </div>
+          </div>
+          {activeMatch.currentInnings === 2 && (
+            <div className="text-right">
+              <span className="text-[11px] text-zinc-400 block">Target</span>
+              <span className="text-lg font-bold text-emerald-400">
+                {activeMatch.innings1.totalRuns + 1}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {activeMatch.resultText && (
+          <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-sm font-semibold text-center">
+            🏆 {activeMatch.resultText}
+          </div>
+        )}
+
+        {/* Batters & Bowler */}
+        <div className="grid grid-cols-2 gap-3 pt-3 border-t border-zinc-800/80 text-xs">
+          <div className="space-y-1">
+            <span className="text-[11px] text-zinc-500 block">Batting</span>
+            <p className="font-semibold text-white truncate">
+              {striker?.name || 'Batter 1'} *
+            </p>
+            <p className="text-zinc-400 truncate">{nonStriker?.name || 'Batter 2'}</p>
+          </div>
+          <div className="space-y-1 text-right">
+            <span className="text-[11px] text-zinc-500 block">Bowling</span>
+            <p className="font-semibold text-white truncate">{bowler?.name || 'Bowler'}</p>
+            {!readOnly && (
+              <button
+                onClick={() => setShowBowlerModal(true)}
+                className="text-[11px] text-emerald-400 hover:underline"
+              >
+                Change bowler
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* This Over */}
+        <div className="pt-3 border-t border-zinc-800/80 flex items-center gap-2 overflow-x-auto">
+          <span className="text-[11px] text-zinc-500 shrink-0">Over {currentOverNum + 1}:</span>
+          {currentOverBalls.length === 0 ? (
+            <span className="text-xs text-zinc-600">No balls yet</span>
+          ) : (
+            currentOverBalls.map((b) => (
+              <span
+                key={b.id}
+                className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+                  b.isWicket
+                    ? 'bg-rose-500 text-white'
+                    : b.runs === 4 || b.runs === 6
+                    ? 'bg-emerald-500 text-black'
+                    : 'bg-zinc-800 text-zinc-200'
+                }`}
+              >
+                {b.isWicket
+                  ? 'W'
+                  : b.extraType === 'wide'
+                  ? 'WD'
+                  : b.extraType === 'noBall'
+                  ? 'NB'
+                  : b.runs}
+              </span>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* Start 2nd Innings Prompt */}
+      {!readOnly && activeMatch.currentInnings === 1 && inn.isCompleted && (
+        <button
+          onClick={startSecondInnings}
+          className="w-full py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-sm transition-colors"
+        >
+          Start 2nd Innings (Target: {inn.totalRuns + 1})
+        </button>
+      )}
+
+      {/* Voice Toast */}
+      {voiceToast && (
+        <div className="p-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-center text-xs text-emerald-400 font-medium">
+          {voiceToast}
+        </div>
+      )}
+
+      {/* Scoring Keypad */}
+      {!readOnly && activeMatch.status === 'live' && !inn.isCompleted && (
+        <div className="p-4 rounded-2xl bg-[#111116] border border-zinc-800/80 space-y-3">
+          {/* Voice Bar */}
+          <button
+            onClick={toggleVoice}
+            className={`w-full py-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 transition-colors ${
+              isListening
+                ? 'bg-rose-500/20 border-rose-500 text-rose-400 animate-pulse'
+                : 'bg-zinc-900 border-zinc-800 text-zinc-300 hover:bg-zinc-800'
+            }`}
+          >
+            {isListening ? <Mic className="w-4 h-4" /> : <MicOff className="w-4 h-4" />}
+            <span>
+              {isListening ? 'Listening... say "four", "wide", "out"' : 'Tap to say it: "four", "wide", "out"'}
+            </span>
+          </button>
+
+          {/* Runs Grid */}
+          <div className="grid grid-cols-4 gap-2">
+            {[0, 1, 2, 3, 4, 6].map((r) => (
+              <button
+                key={r}
+                onClick={() => handleRun(r)}
+                className={`py-4 rounded-xl font-bold text-lg transition-transform active:scale-95 ${
+                  r === 4 || r === 6
+                    ? 'bg-emerald-500/15 border border-emerald-500/40 text-emerald-400'
+                    : 'bg-zinc-900 border border-zinc-800 text-white hover:bg-zinc-800'
+                }`}
+              >
+                {r}
+              </button>
+            ))}
+            <button
+              onClick={() => setShowWicketModal(true)}
+              className="col-span-2 py-4 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-bold text-base active:scale-95 transition-transform"
+            >
+              OUT
+            </button>
+          </div>
+
+          {/* Extras */}
+          <div className="grid grid-cols-4 gap-2">
+            {(
+              [
+                { id: 'wide', label: 'WD' },
+                { id: 'noBall', label: 'NB' },
+                { id: 'bye', label: 'B' },
+                { id: 'legBye', label: 'LB' }
+              ] as { id: ExtraType; label: string }[]
+            ).map((ext) => (
+              <button
+                key={ext.id}
+                onClick={() => setSelectedExtra(selectedExtra === ext.id ? 'none' : ext.id)}
+                className={`py-2.5 rounded-xl text-xs font-bold border transition-colors ${
+                  selectedExtra === ext.id
+                    ? 'bg-amber-500/20 border-amber-500 text-amber-400'
+                    : 'bg-zinc-900 border-zinc-800 text-zinc-300'
+                }`}
+              >
+                {ext.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Controls */}
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            <button
+              onClick={undoLastBall}
+              disabled={inn.balls.length === 0}
+              className="py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-semibold text-zinc-300 flex items-center justify-center gap-1.5 disabled:opacity-40"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Undo</span>
+            </button>
+            <button
+              onClick={swapStrike}
+              className="py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-semibold text-zinc-300 flex items-center justify-center gap-1.5"
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5" />
+              <span>Swap Strike</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Wicket Modal */}
+      {showWicketModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80">
+          <div className="w-full max-w-sm rounded-2xl bg-[#111116] border border-zinc-800 p-5 space-y-4">
+            <h3 className="text-base font-bold text-white">Wicket!</h3>
+            <div className="space-y-2">
+              <label className="text-xs text-zinc-400 block">Dismissal Type</label>
+              <select
+                value={dismissalType}
+                onChange={(e) => setDismissalType(e.target.value as DismissalType)}
+                className="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white outline-none"
+              >
+                <option value="bowled">Bowled</option>
+                <option value="caught">Caught</option>
+                <option value="lbw">LBW</option>
+                <option value="run_out">Run Out</option>
+                <option value="stumped">Stumped</option>
+                <option value="hit_wicket">Hit Wicket</option>
+              </select>
+            </div>
+            {availableBatters.length > 0 && (
+              <div className="space-y-2">
+                <label className="text-xs text-zinc-400 block">Next Batter</label>
+                <select
+                  value={incomingBatterId}
+                  onChange={(e) => setIncomingBatterId(e.target.value)}
+                  className="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white outline-none"
+                >
+                  {availableBatters.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+            <div className="flex gap-2 pt-2">
+              <button
+                onClick={() => setShowWicketModal(false)}
+                className="flex-1 py-2.5 rounded-xl bg-zinc-900 text-zinc-400 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => {
+                  recordBall({
+                    runs: 0,
+                    extraType: selectedExtra,
+                    isWicket: true,
+                    dismissalType,
+                    incomingBatterId
+                  });
+                  setSelectedExtra('none');
+                  setShowWicketModal(false);
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-rose-500 text-white text-xs font-bold"
+              >
+                Confirm Out
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bowler Modal */}
+      {showBowlerModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80">
+          <div className="w-full max-w-sm rounded-2xl bg-[#111116] border border-zinc-800 p-5 space-y-3">
+            <h3 className="text-base font-bold text-white">Select Bowler</h3>
+            <div className="space-y-1.5 max-h-60 overflow-y-auto">
+              {bowlingTeam.players.map((p) => (
+                <button
+                  key={p.id}
+                  onClick={() => {
+                    changeBowler(p.id);
+                    setShowBowlerModal(false);
+                  }}
+                  className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-medium ${
+                    p.id === inn.bowlerId
+                      ? 'bg-emerald-500/20 border border-emerald-500 text-emerald-400'
+                      : 'bg-zinc-900 text-white hover:bg-zinc-800'
+                  }`}
+                >
+                  {p.name}
+                </button>
+              ))}
+            </div>
+            <button
+              onClick={() => setShowBowlerModal(false)}
+              className="w-full py-2.5 rounded-xl bg-zinc-900 text-zinc-400 text-xs font-semibold"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
