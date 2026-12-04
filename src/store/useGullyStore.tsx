@@ -11,6 +11,7 @@ import {
   Tournament,
   TournamentFixture
 } from '../types';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 
 interface GullyStoreContextType {
   matches: Match[];
@@ -59,8 +60,15 @@ const STORAGE_KEY = 'gully_cricket_scorer_v1';
 
 const GullyStoreContext = createContext<GullyStoreContextType | undefined>(undefined);
 
-function uid(prefix = 'id'): string {
-  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+function uid(_prefix = 'id'): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+    const r = (Math.random() * 16) | 0;
+    const v = c === 'x' ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
 }
 
 export const GullyStoreProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
@@ -93,6 +101,62 @@ export const GullyStoreProvider: React.FC<{ children: ReactNode }> = ({ children
 
   const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
 
+  // Initial load from Supabase cloud
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let mounted = true;
+
+    const syncFromCloud = async () => {
+      try {
+        const [{ data: remoteTeams }, { data: remoteMatches }] = await Promise.all([
+          supabase.from('teams').select('*').order('created_at', { ascending: false }),
+          supabase.from('matches').select('*').order('created_at', { ascending: false })
+        ]);
+
+        if (!mounted) return;
+
+        if (remoteTeams && remoteTeams.length > 0) {
+          const parsedTeams: Team[] = remoteTeams.map((t: any) => ({
+            id: t.id,
+            name: t.name,
+            players: [],
+            createdAt: t.created_at
+          }));
+          setTeams((prev) => {
+            const byId = new Map(prev.map((p) => [p.id, p]));
+            parsedTeams.forEach((rt) => {
+              if (!byId.has(rt.id)) byId.set(rt.id, rt);
+            });
+            return Array.from(byId.values());
+          });
+        }
+
+        if (remoteMatches && remoteMatches.length > 0) {
+          const parsedMatches: Match[] = remoteMatches
+            .filter((m: any) => m.settings && m.settings.gullyMatch)
+            .map((m: any) => m.settings.gullyMatch as Match);
+
+          if (parsedMatches.length > 0) {
+            setMatches((prev) => {
+              const byId = new Map(prev.map((p) => [p.id, p]));
+              parsedMatches.forEach((rm) => byId.set(rm.id, rm));
+              return Array.from(byId.values()).sort(
+                (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+              );
+            });
+          }
+        }
+      } catch (err) {
+        console.warn('Supabase initial sync skipped:', err);
+      }
+    };
+
+    syncFromCloud();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
   useEffect(() => {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ matches, teams, tournaments }));
@@ -100,6 +164,41 @@ export const GullyStoreProvider: React.FC<{ children: ReactNode }> = ({ children
       // ignore storage quota errors
     }
   }, [matches, teams, tournaments]);
+
+  // Sync teams & matches to Supabase in background
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    const syncToCloud = async () => {
+      try {
+        for (const t of teams) {
+          await supabase.from('teams').upsert({
+            id: t.id,
+            name: t.name,
+            short_name: t.name.slice(0, 3).toUpperCase(),
+            primary_color: '#10B981'
+          });
+        }
+        for (const m of matches) {
+          await supabase.from('matches').upsert({
+            id: m.id,
+            name: `${m.teamA.name} vs ${m.teamB.name}`,
+            venue: 'Gully Ground',
+            format: m.format === 'Test' ? 'Test' : 'Custom',
+            type: 'Gully Cricket',
+            status: m.status,
+            team_a_id: m.teamA.id,
+            team_b_id: m.teamB.id,
+            winner_team_id: m.winnerTeamId || null,
+            result_summary: m.resultText || null,
+            settings: { gullyMatch: m }
+          });
+        }
+      } catch (err) {
+        console.warn('Supabase background sync error:', err);
+      }
+    };
+    syncToCloud();
+  }, [matches, teams]);
 
   const activeMatch = matches.find((m) => m.id === activeMatchId) || null;
 
