@@ -10,6 +10,9 @@ type Tab = 'home' | 'cups' | 'teams' | 'stats' | 'history';
 
 function GullyScorerApp() {
   const {
+    isAdmin,
+    loginAdmin,
+    logoutAdmin,
     matches,
     teams,
     tournaments,
@@ -27,6 +30,9 @@ function GullyScorerApp() {
   const [scorecardReturnMode, setScorecardReturnMode] = useState<'scoring' | 'watch'>('scoring');
   const [showNewMatch, setShowNewMatch] = useState(false);
   const [showSignIn, setShowSignIn] = useState(false);
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
   const [showInstallBanner, setShowInstallBanner] = useState(true);
   const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
 
@@ -279,12 +285,32 @@ function GullyScorerApp() {
                   <span className="text-xs font-bold tracking-[0.18em] text-zinc-300 uppercase">
                     GULLY SCORER
                   </span>
-                  <button
-                    onClick={() => setShowSignIn(true)}
-                    className="px-3.5 py-1.5 rounded-full bg-[#141419] border border-zinc-800 text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition-colors"
-                  >
-                    Sign in
-                  </button>
+                  {isAdmin ? (
+                    <div className="flex items-center gap-2">
+                      <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-semibold text-emerald-400">
+                        Admin
+                      </span>
+                      <button
+                        onClick={() => {
+                          logoutAdmin();
+                          if (viewMode === 'scoring') setViewMode('watch');
+                        }}
+                        className="px-3 py-1.5 rounded-full bg-[#141419] border border-zinc-800 text-xs font-medium text-zinc-300 hover:bg-zinc-800 transition-colors"
+                      >
+                        Sign out
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={() => {
+                        setLoginError('');
+                        setShowSignIn(true);
+                      }}
+                      className="px-3.5 py-1.5 rounded-full bg-[#141419] border border-zinc-800 text-xs font-medium text-zinc-200 hover:bg-zinc-800 transition-colors"
+                    >
+                      Sign in
+                    </button>
+                  )}
                 </header>
 
                 {/* Hero */}
@@ -317,12 +343,14 @@ function GullyScorerApp() {
 
                 {/* Primary Actions */}
                 <main className="space-y-3">
-                  <button
-                    onClick={() => setShowNewMatch(true)}
-                    className="w-full py-3.5 px-4 rounded-2xl bg-white text-black font-semibold text-sm hover:bg-zinc-200 transition-colors"
-                  >
-                    + Start new match
-                  </button>
+                  {isAdmin && (
+                    <button
+                      onClick={() => setShowNewMatch(true)}
+                      className="w-full py-3.5 px-4 rounded-2xl bg-white text-black font-semibold text-sm hover:bg-zinc-200 transition-colors"
+                    >
+                      + Start new match
+                    </button>
+                  )}
 
                   <button
                     onClick={() => {
@@ -384,7 +412,7 @@ function GullyScorerApp() {
                           key={m.id}
                           onClick={() => {
                             setActiveMatchId(m.id);
-                            setViewMode('scoring');
+                            setViewMode(isAdmin ? 'scoring' : 'watch');
                           }}
                           className="w-full text-left p-3.5 rounded-2xl bg-[#111116] border border-zinc-800/80 hover:border-zinc-700 transition-colors space-y-1.5"
                         >
@@ -400,19 +428,21 @@ function GullyScorerApp() {
                               >
                                 {m.status === 'live' ? 'LIVE' : 'COMPLETED'}
                               </span>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  if (confirm(`Delete ${m.teamA.name} vs ${m.teamB.name}?`)) {
-                                    deleteMatch(m.id);
-                                  }
-                                }}
-                                className="p-1 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
-                                title="Delete match"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                              {isAdmin && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (confirm(`Delete ${m.teamA.name} vs ${m.teamB.name}?`)) {
+                                      deleteMatch(m.id);
+                                    }
+                                  }}
+                                  className="p-1 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                                  title="Delete match"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
                             </div>
                           </div>
                           <div className="flex items-center justify-between text-sm font-semibold text-white">
@@ -465,12 +495,14 @@ function GullyScorerApp() {
                   ))}
                 </div>
 
-                <button
-                  onClick={() => setShowCreateTour(true)}
-                  className="w-full py-3 rounded-2xl bg-white text-black font-semibold text-sm hover:bg-zinc-200 transition-colors"
-                >
-                  + Create tournament
-                </button>
+                {isAdmin && (
+                  <button
+                    onClick={() => setShowCreateTour(true)}
+                    className="w-full py-3 rounded-2xl bg-white text-black font-semibold text-sm hover:bg-zinc-200 transition-colors"
+                  >
+                    + Create tournament
+                  </button>
+                )}
 
                 {tournaments.filter((t) => t.kind === cupsKind).length === 0 ? (
                   <div className="py-12 px-4 rounded-2xl bg-[#0b0b0f] border border-zinc-900 text-center space-y-2">
@@ -507,29 +539,31 @@ function GullyScorerApp() {
               <div className="space-y-5">
                 <h1 className="text-2xl font-bold text-white">My Teams</h1>
 
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!newTeamName.trim()) return;
-                    createTeam(newTeamName);
-                    setNewTeamName('');
-                  }}
-                  className="flex gap-2"
-                >
-                  <input
-                    type="text"
-                    placeholder="New team name"
-                    value={newTeamName}
-                    onChange={(e) => setNewTeamName(e.target.value)}
-                    className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#111116] border border-zinc-800 text-sm text-white placeholder-zinc-500 outline-none"
-                  />
-                  <button
-                    type="submit"
-                    className="px-4 py-2.5 rounded-xl bg-white text-black font-semibold text-sm hover:bg-zinc-200 transition-colors"
+                {isAdmin && (
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!newTeamName.trim()) return;
+                      createTeam(newTeamName);
+                      setNewTeamName('');
+                    }}
+                    className="flex gap-2"
                   >
-                    Create
-                  </button>
-                </form>
+                    <input
+                      type="text"
+                      placeholder="New team name"
+                      value={newTeamName}
+                      onChange={(e) => setNewTeamName(e.target.value)}
+                      className="flex-1 px-3.5 py-2.5 rounded-xl bg-[#111116] border border-zinc-800 text-sm text-white placeholder-zinc-500 outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="px-4 py-2.5 rounded-xl bg-white text-black font-semibold text-sm hover:bg-zinc-200 transition-colors"
+                    >
+                      Create
+                    </button>
+                  </form>
+                )}
 
                 <p className="text-xs text-zinc-400">
                   Teams you play with are saved here automatically, with their squads.
@@ -543,12 +577,14 @@ function GullyScorerApp() {
                     >
                       <div className="flex items-center justify-between">
                         <h3 className="font-bold text-white text-sm">{t.name}</h3>
-                        <button
-                          onClick={() => deleteTeam(t.id)}
-                          className="text-xs text-rose-400 hover:underline"
-                        >
-                          Remove
-                        </button>
+                        {isAdmin && (
+                          <button
+                            onClick={() => deleteTeam(t.id)}
+                            className="text-xs text-rose-400 hover:underline"
+                          >
+                            Remove
+                          </button>
+                        )}
                       </div>
                       <div className="flex flex-wrap gap-1.5">
                         {t.players.map((p) => (
@@ -560,28 +596,30 @@ function GullyScorerApp() {
                           </span>
                         ))}
                       </div>
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          placeholder="Add player"
-                          value={newPlayerInputs[t.id] || ''}
-                          onChange={(e) =>
-                            setNewPlayerInputs((prev) => ({ ...prev, [t.id]: e.target.value }))
-                          }
-                          className="flex-1 px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-white outline-none"
-                        />
-                        <button
-                          onClick={() => {
-                            const val = newPlayerInputs[t.id] || '';
-                            if (!val.trim()) return;
-                            addPlayerToTeam(t.id, val);
-                            setNewPlayerInputs((prev) => ({ ...prev, [t.id]: '' }));
-                          }}
-                          className="px-3 py-1.5 rounded-lg bg-zinc-800 text-white text-xs font-semibold"
-                        >
-                          Add
-                        </button>
-                      </div>
+                      {isAdmin && (
+                        <div className="flex gap-2">
+                          <input
+                            type="text"
+                            placeholder="Add player"
+                            value={newPlayerInputs[t.id] || ''}
+                            onChange={(e) =>
+                              setNewPlayerInputs((prev) => ({ ...prev, [t.id]: e.target.value }))
+                            }
+                            className="flex-1 px-3 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-white outline-none"
+                          />
+                          <button
+                            onClick={() => {
+                              const val = newPlayerInputs[t.id] || '';
+                              if (!val.trim()) return;
+                              addPlayerToTeam(t.id, val);
+                              setNewPlayerInputs((prev) => ({ ...prev, [t.id]: '' }));
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-zinc-800 text-white text-xs font-semibold"
+                          >
+                            Add
+                          </button>
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -761,7 +799,7 @@ function GullyScorerApp() {
                         key={m.id}
                         onClick={() => {
                           setActiveMatchId(m.id);
-                          setViewMode('scoring');
+                          setViewMode(isAdmin ? 'scoring' : 'watch');
                         }}
                         className="w-full text-left p-3.5 rounded-2xl bg-[#111116] border border-zinc-800 space-y-1"
                       >
@@ -769,19 +807,21 @@ function GullyScorerApp() {
                           <span>{m.format}</span>
                           <div className="flex items-center gap-2">
                             <span>{m.status.toUpperCase()}</span>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                if (confirm(`Delete ${m.teamA.name} vs ${m.teamB.name}?`)) {
-                                  deleteMatch(m.id);
-                                }
-                              }}
-                              className="p-1 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
-                              title="Delete match"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            {isAdmin && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (confirm(`Delete ${m.teamA.name} vs ${m.teamB.name}?`)) {
+                                    deleteMatch(m.id);
+                                  }
+                                }}
+                                className="p-1 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                                title="Delete match"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                           </div>
                         </div>
                         <div className="text-sm font-semibold text-white">
@@ -840,21 +880,77 @@ function GullyScorerApp() {
         }}
       />
 
-      {/* Sign In Modal */}
+      {/* Admin Sign In Modal */}
       {showSignIn && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80">
-          <div className="w-full max-w-sm rounded-2xl bg-[#111116] border border-zinc-800 p-5 space-y-3">
-            <h3 className="text-base font-bold text-white">No login needed</h3>
-            <p className="text-xs text-zinc-400">
-              Everything is saved automatically on this device. You can start scoring right away without an account.
-            </p>
-            <button
-              onClick={() => setShowSignIn(false)}
-              className="w-full py-2.5 rounded-xl bg-white text-black text-xs font-bold"
-            >
-              Got it
-            </button>
-          </div>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const ok = loginAdmin(loginEmail, loginPassword);
+              if (ok) {
+                setShowSignIn(false);
+                setLoginEmail('');
+                setLoginPassword('');
+                setLoginError('');
+              } else {
+                setLoginError('Invalid admin email or password.');
+              }
+            }}
+            className="w-full max-w-sm rounded-2xl bg-[#111116] border border-zinc-800 p-5 space-y-4"
+          >
+            <div>
+              <h3 className="text-base font-bold text-white">Admin Sign in</h3>
+              <p className="text-xs text-zinc-400 mt-0.5">
+                Spectators can view matches and stats freely. Only Admin can create, edit, or delete.
+              </p>
+            </div>
+
+            {loginError && (
+              <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs font-medium">
+                {loginError}
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <label className="text-xs text-zinc-400 block">Email</label>
+              <input
+                type="email"
+                placeholder="admin@shc.com"
+                value={loginEmail}
+                onChange={(e) => setLoginEmail(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white outline-none"
+                required
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs text-zinc-400 block">Password</label>
+              <input
+                type="password"
+                placeholder="••••••••"
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white outline-none"
+                required
+              />
+            </div>
+
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowSignIn(false)}
+                className="flex-1 py-2.5 rounded-xl bg-zinc-900 text-zinc-400 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="flex-1 py-2.5 rounded-xl bg-white text-black text-xs font-bold"
+              >
+                Sign in
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

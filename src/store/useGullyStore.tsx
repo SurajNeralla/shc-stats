@@ -14,6 +14,9 @@ import {
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 
 interface GullyStoreContextType {
+  isAdmin: boolean;
+  loginAdmin: (email: string, password: string) => boolean;
+  logoutAdmin: () => void;
   matches: Match[];
   teams: Team[];
   tournaments: Tournament[];
@@ -106,6 +109,31 @@ export const GullyStoreProvider: React.FC<{ children: ReactNode }> = ({ children
   });
 
   const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
+  const [isAdmin, setIsAdmin] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('gully_admin_auth') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const loginAdmin = (email: string, password: string): boolean => {
+    if (email.trim().toLowerCase() === 'admin@shc.com' && password === 'admin') {
+      setIsAdmin(true);
+      try {
+        localStorage.setItem('gully_admin_auth', 'true');
+      } catch {}
+      return true;
+    }
+    return false;
+  };
+
+  const logoutAdmin = () => {
+    setIsAdmin(false);
+    try {
+      localStorage.removeItem('gully_admin_auth');
+    } catch {}
+  };
 
   // Initial load from Supabase cloud
   useEffect(() => {
@@ -718,6 +746,9 @@ export const GullyStoreProvider: React.FC<{ children: ReactNode }> = ({ children
   return (
     <GullyStoreContext.Provider
       value={{
+        isAdmin,
+        loginAdmin,
+        logoutAdmin,
         matches,
         teams,
         tournaments,
