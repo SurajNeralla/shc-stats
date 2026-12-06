@@ -28,6 +28,7 @@ interface GullyStoreContextType {
     teamBName: string;
     teamAPlayers: string[];
     teamBPlayers: string[];
+    commonPlayers?: string[];
     format: MatchFormat;
     overs: number;
     tossWinner: 'A' | 'B';
@@ -45,6 +46,7 @@ interface GullyStoreContextType {
   undoLastBall: () => void;
   swapStrike: () => void;
   changeBowler: (bowlerId: string) => void;
+  changeBatter: (slot: 'striker' | 'nonStriker', playerId: string) => void;
   startSecondInnings: () => void;
   endMatch: () => void;
   createTournament: (params: {
@@ -241,22 +243,34 @@ export const GullyStoreProvider: React.FC<{ children: ReactNode }> = ({ children
     teamBName: string;
     teamAPlayers: string[];
     teamBPlayers: string[];
+    commonPlayers?: string[];
     format: MatchFormat;
     overs: number;
     tossWinner: 'A' | 'B';
     tossDecision: 'bat' | 'bowl';
     tournamentId?: string;
   }): Match => {
+    const sharedCommonPlayers: Player[] = (params.commonPlayers || [])
+      .map((n) => n.trim())
+      .filter(Boolean)
+      .map((n) => ({ id: uid('p'), name: n, isCommon: true }));
+
     const ensurePlayers = (names: string[], prefix: string): Player[] => {
       const cleaned = names.map((n) => n.trim()).filter(Boolean);
-      if (cleaned.length >= 2) {
-        return cleaned.map((n) => ({ id: uid('p'), name: n }));
+      const basePlayers: Player[] =
+        cleaned.length > 0
+          ? cleaned.map((n) => ({ id: uid('p'), name: n }))
+          : [
+              { id: uid('p'), name: `${prefix} Batter 1` },
+              { id: uid('p'), name: `${prefix} Batter 2` },
+              { id: uid('p'), name: `${prefix} Bowler 1` }
+            ];
+
+      const combined = [...basePlayers, ...sharedCommonPlayers];
+      if (combined.length < 2) {
+        combined.push({ id: uid('p'), name: `${prefix} Batter 2` });
       }
-      return [
-        { id: uid('p'), name: `${prefix} Batter 1` },
-        { id: uid('p'), name: `${prefix} Batter 2` },
-        { id: uid('p'), name: `${prefix} Bowler 1` }
-      ];
+      return combined;
     };
 
     const teamA: Team = {
@@ -502,6 +516,23 @@ export const GullyStoreProvider: React.FC<{ children: ReactNode }> = ({ children
     });
   };
 
+  const changeBatter = (slot: 'striker' | 'nonStriker', playerId: string) => {
+    if (!activeMatch) return;
+    updateActiveMatch((m) => {
+      const innKey = m.currentInnings === 1 ? 'innings1' : 'innings2';
+      const inn = m[innKey];
+      if (!inn) return m;
+      return {
+        ...m,
+        [innKey]: {
+          ...inn,
+          strikerId: slot === 'striker' ? playerId : inn.strikerId,
+          nonStrikerId: slot === 'nonStriker' ? playerId : inn.nonStrikerId
+        }
+      };
+    });
+  };
+
   const startSecondInnings = () => {
     if (!activeMatch || activeMatch.currentInnings === 2) return;
     updateActiveMatch((m) => {
@@ -615,6 +646,7 @@ export const GullyStoreProvider: React.FC<{ children: ReactNode }> = ({ children
         undoLastBall,
         swapStrike,
         changeBowler,
+        changeBatter,
         startSecondInnings,
         endMatch,
         createTournament

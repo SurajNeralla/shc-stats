@@ -1,11 +1,11 @@
 {
-  "name": "SKYHIGH CRICKET",
-  "short_name": "Skyhigh",
-  "description": "Professional cricket scoring and match management platform. Every ball. Every run. Every moment.",
+  "name": "Gully Cricket Scorer",
+  "short_name": "Gully Scorer",
+  "description": "Score every ball. No login needed. Tap or just say it: four, wide, out.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#070C09",
-  "theme_color": "#070C09",
+  "background_color": "#050507",
+  "theme_color": "#050507",
   "icons": [
     {
       "src": "data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏏</text></svg>",
@@ -14,4 +14,3 @@
     }
   ]
 }
-

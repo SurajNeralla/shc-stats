@@ -100,10 +100,20 @@ function GullyScorerApp() {
         const allPlayers = [...m.teamA.players, ...m.teamB.players];
         const getName = (id: string) => allPlayers.find((p) => p.id === id)?.name || 'Player';
         const ensure = (id: string) => {
-          if (!map[id]) {
-            map[id] = { id, name: getName(id), runs: 0, balls: 0, sixes: 0, wickets: 0, field: 0 };
+          const displayName = getName(id);
+          const key = displayName.trim().toLowerCase();
+          if (!map[key]) {
+            map[key] = {
+              id: key,
+              name: displayName,
+              runs: 0,
+              balls: 0,
+              sixes: 0,
+              wickets: 0,
+              field: 0
+            };
           }
-          return map[id];
+          return map[key];
         };
 
         [m.innings1, m.innings2].forEach((inn) => {

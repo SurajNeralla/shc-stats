@@ -15,6 +15,7 @@ export const ScoringView: React.FC<ScoringViewProps> = ({ onBack, readOnly = fal
     undoLastBall,
     swapStrike,
     changeBowler,
+    changeBatter,
     startSecondInnings,
     endMatch
   } = useGullyStore();
@@ -22,6 +23,7 @@ export const ScoringView: React.FC<ScoringViewProps> = ({ onBack, readOnly = fal
   const [selectedExtra, setSelectedExtra] = useState<ExtraType>('none');
   const [showWicketModal, setShowWicketModal] = useState(false);
   const [showBowlerModal, setShowBowlerModal] = useState(false);
+  const [showBatterModal, setShowBatterModal] = useState<'striker' | 'nonStriker' | null>(null);
   const [dismissalType, setDismissalType] = useState<DismissalType>('bowled');
   const [incomingBatterId, setIncomingBatterId] = useState<string>('');
   const [isListening, setIsListening] = useState(false);
@@ -181,13 +183,35 @@ export const ScoringView: React.FC<ScoringViewProps> = ({ onBack, readOnly = fal
           <div className="space-y-1">
             <span className="text-[11px] text-zinc-500 block">Batting</span>
             <p className="font-semibold text-white truncate">
-              {striker?.name || 'Batter 1'} *
+              {striker?.name || 'Batter 1'} *{striker?.isCommon ? ' (Common)' : ''}
             </p>
-            <p className="text-zinc-400 truncate">{nonStriker?.name || 'Batter 2'}</p>
+            <p className="text-zinc-400 truncate">
+              {nonStriker?.name || 'Batter 2'}
+              {nonStriker?.isCommon ? ' (Common)' : ''}
+            </p>
+            {!readOnly && (
+              <div className="flex gap-2 pt-0.5">
+                <button
+                  onClick={() => setShowBatterModal('striker')}
+                  className="text-[11px] text-emerald-400 hover:underline"
+                >
+                  Change striker
+                </button>
+                <button
+                  onClick={() => setShowBatterModal('nonStriker')}
+                  className="text-[11px] text-zinc-400 hover:text-white hover:underline"
+                >
+                  Change non-striker
+                </button>
+              </div>
+            )}
           </div>
           <div className="space-y-1 text-right">
             <span className="text-[11px] text-zinc-500 block">Bowling</span>
-            <p className="font-semibold text-white truncate">{bowler?.name || 'Bowler'}</p>
+            <p className="font-semibold text-white truncate">
+              {bowler?.name || 'Bowler'}
+              {bowler?.isCommon ? ' (Common)' : ''}
+            </p>
             {!readOnly && (
               <button
                 onClick={() => setShowBowlerModal(true)}
@@ -311,6 +335,22 @@ export const ScoringView: React.FC<ScoringViewProps> = ({ onBack, readOnly = fal
             ))}
           </div>
 
+          {/* No-Ball + Runs Combos (NB+1 .. NB+6) */}
+          <div className="grid grid-cols-6 gap-1.5">
+            {[1, 2, 3, 4, 5, 6].map((nbRuns) => (
+              <button
+                key={`nb-${nbRuns}`}
+                onClick={() => {
+                  recordBall({ runs: nbRuns, extraType: 'noBall' });
+                  setSelectedExtra('none');
+                }}
+                className="py-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-400 text-[11px] font-bold active:scale-95 transition-transform"
+              >
+                NB+{nbRuns}
+              </button>
+            ))}
+          </div>
+
           {/* Controls */}
           <div className="grid grid-cols-2 gap-2 pt-1">
             <button
@@ -421,6 +461,47 @@ export const ScoringView: React.FC<ScoringViewProps> = ({ onBack, readOnly = fal
             </div>
             <button
               onClick={() => setShowBowlerModal(false)}
+              className="w-full py-2.5 rounded-xl bg-zinc-900 text-zinc-400 text-xs font-semibold"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Change Batter Modal */}
+      {showBatterModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80">
+          <div className="w-full max-w-sm rounded-2xl bg-[#111116] border border-zinc-800 p-5 space-y-3">
+            <h3 className="text-base font-bold text-white">
+              Select {showBatterModal === 'striker' ? 'Striker' : 'Non-Striker'}
+            </h3>
+            <div className="space-y-1.5 max-h-60 overflow-y-auto">
+              {battingTeam.players.map((p) => {
+                const isCurrent =
+                  (showBatterModal === 'striker' && p.id === inn.strikerId) ||
+                  (showBatterModal === 'nonStriker' && p.id === inn.nonStrikerId);
+                return (
+                  <button
+                    key={p.id}
+                    onClick={() => {
+                      changeBatter(showBatterModal, p.id);
+                      setShowBatterModal(null);
+                    }}
+                    className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-medium ${
+                      isCurrent
+                        ? 'bg-emerald-500/20 border border-emerald-500 text-emerald-400'
+                        : 'bg-zinc-900 text-white hover:bg-zinc-800'
+                    }`}
+                  >
+                    {p.name}
+                    {p.isCommon ? ' (Common)' : ''}
+                  </button>
+                );
+              })}
+            </div>
+            <button
+              onClick={() => setShowBatterModal(null)}
               className="w-full py-2.5 rounded-xl bg-zinc-900 text-zinc-400 text-xs font-semibold"
             >
               Close

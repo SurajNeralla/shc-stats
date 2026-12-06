@@ -10,17 +10,32 @@ interface NewMatchModalProps {
 }
 
 export const NewMatchModal: React.FC<NewMatchModalProps> = ({ isOpen, onClose, onStarted }) => {
-  const { startNewMatch } = useGullyStore();
+  const { teams, startNewMatch } = useGullyStore();
   const [teamAName, setTeamAName] = useState('Team A');
   const [teamBName, setTeamBName] = useState('Team B');
   const [teamAPlayersText, setTeamAPlayersText] = useState('');
   const [teamBPlayersText, setTeamBPlayersText] = useState('');
+  const [hasCommonPlayer, setHasCommonPlayer] = useState(false);
+  const [commonPlayersText, setCommonPlayersText] = useState('');
   const [format, setFormat] = useState<MatchFormat>('Limited overs');
   const [overs, setOvers] = useState(6);
   const [tossWinner, setTossWinner] = useState<'A' | 'B'>('A');
   const [tossDecision, setTossDecision] = useState<'bat' | 'bowl'>('bat');
 
   if (!isOpen) return null;
+
+  const handleSelectSavedTeam = (side: 'A' | 'B', teamId: string) => {
+    const found = teams.find((t) => t.id === teamId);
+    if (!found) return;
+    const names = found.players.map((p) => p.name).join(', ');
+    if (side === 'A') {
+      setTeamAName(found.name);
+      if (names) setTeamAPlayersText(names);
+    } else {
+      setTeamBName(found.name);
+      if (names) setTeamBPlayersText(names);
+    }
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -29,6 +44,7 @@ export const NewMatchModal: React.FC<NewMatchModalProps> = ({ isOpen, onClose, o
       teamBName,
       teamAPlayers: teamAPlayersText.split(','),
       teamBPlayers: teamBPlayersText.split(','),
+      commonPlayers: hasCommonPlayer ? commonPlayersText.split(',') : [],
       format,
       overs,
       tossWinner,
@@ -54,9 +70,26 @@ export const NewMatchModal: React.FC<NewMatchModalProps> = ({ isOpen, onClose, o
           </button>
         </div>
 
+        {/* Team 1 & Team 2 */}
         <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="text-xs text-zinc-400 block mb-1">Team 1</label>
+          <div className="space-y-1.5">
+            <label className="text-xs text-zinc-400 block">Team 1</label>
+            {teams.length > 0 && (
+              <select
+                onChange={(e) => handleSelectSavedTeam('A', e.target.value)}
+                defaultValue=""
+                className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-zinc-300 outline-none"
+              >
+                <option value="" disabled>
+                  Pick saved team...
+                </option>
+                {teams.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            )}
             <input
               type="text"
               value={teamAName}
@@ -65,8 +98,24 @@ export const NewMatchModal: React.FC<NewMatchModalProps> = ({ isOpen, onClose, o
               required
             />
           </div>
-          <div>
-            <label className="text-xs text-zinc-400 block mb-1">Team 2</label>
+          <div className="space-y-1.5">
+            <label className="text-xs text-zinc-400 block">Team 2</label>
+            {teams.length > 0 && (
+              <select
+                onChange={(e) => handleSelectSavedTeam('B', e.target.value)}
+                defaultValue=""
+                className="w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-800 text-xs text-zinc-300 outline-none"
+              >
+                <option value="" disabled>
+                  Pick saved team...
+                </option>
+                {teams.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </select>
+            )}
             <input
               type="text"
               value={teamBName}
@@ -153,6 +202,30 @@ export const NewMatchModal: React.FC<NewMatchModalProps> = ({ isOpen, onClose, o
             onChange={(e) => setTeamBPlayersText(e.target.value)}
             className="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-white outline-none"
           />
+        </div>
+
+        {/* Common Player Option */}
+        <div className="p-3 rounded-xl bg-zinc-900/70 border border-zinc-800 space-y-2">
+          <label className="flex items-center justify-between cursor-pointer">
+            <span className="text-xs font-medium text-white">
+              Common player (plays for both teams)
+            </span>
+            <input
+              type="checkbox"
+              checked={hasCommonPlayer}
+              onChange={(e) => setHasCommonPlayer(e.target.checked)}
+              className="rounded border-zinc-700 bg-zinc-800 text-emerald-500"
+            />
+          </label>
+          {hasCommonPlayer && (
+            <input
+              type="text"
+              placeholder="e.g. Hardik (comma-separated if multiple)"
+              value={commonPlayersText}
+              onChange={(e) => setCommonPlayersText(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white outline-none"
+            />
+          )}
         </div>
 
         <button

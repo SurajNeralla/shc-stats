@@ -6,6 +6,7 @@ export type DismissalType = 'bowled' | 'caught' | 'lbw' | 'run_out' | 'stumped' 
 export interface Player {
   id: string;
   name: string;
+  isCommon?: boolean;
 }
 
 export interface Team {
