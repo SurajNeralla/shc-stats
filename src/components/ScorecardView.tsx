@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
+import html2canvas from 'html2canvas';
 import { Innings, Match } from '../types';
-import { ArrowLeft, Share2, Copy, Check } from 'lucide-react';
+import { ArrowLeft, Share2, Download } from 'lucide-react';
 
 interface ScorecardViewProps {
   match: Match;
@@ -113,54 +114,78 @@ function buildInningsSummary(match: Match, inn: Innings) {
 }
 
 export const ScorecardView: React.FC<ScorecardViewProps> = ({ match, onBack }) => {
-  const [copied, setCopied] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const scorecardRef = useRef<HTMLDivElement>(null);
   const inn1Summary = buildInningsSummary(match, match.innings1);
   const inn2Summary = match.innings2 ? buildInningsSummary(match, match.innings2) : null;
 
-  const formatInningsText = (summary: ReturnType<typeof buildInningsSummary>) => {
-    const batLines = summary.batters
-      .map((b) => `  • ${b.name}: ${b.runs}${b.isNotOut ? '*' : ''} (${b.balls})`)
-      .join('\n');
-    const bowlLines = summary.bowlers
-      .map((bw) => `  • ${bw.name}: ${bw.wickets}-${bw.runs} (${bw.overs} ov)`)
-      .join('\n');
-
-    return [
-      `*${summary.teamName.toUpperCase()} — ${summary.scoreText} (${summary.oversText} ov)*`,
-      batLines ? `Batting:\n${batLines}` : '',
-      bowlLines ? `Bowling:\n${bowlLines}` : ''
-    ]
-      .filter(Boolean)
-      .join('\n');
+  const captureScorecardBlob = async (): Promise<Blob | null> => {
+    if (!scorecardRef.current) return null;
+    const canvas = await html2canvas(scorecardRef.current, {
+      scale: 2,
+      backgroundColor: '#050507',
+      useCORS: true
+    });
+    return new Promise((resolve) => canvas.toBlob((blob) => resolve(blob), 'image/png'));
   };
 
-  const buildWhatsAppText = () => {
-    const parts = [
-      `🏏 *${match.teamA.name} vs ${match.teamB.name}* (${match.format})`,
-      '',
-      formatInningsText(inn1Summary)
-    ];
-    if (inn2Summary) {
-      parts.push('', formatInningsText(inn2Summary));
-    }
-    if (match.resultText) {
-      parts.push('', `🏆 *${match.resultText}*`);
-    }
-    return parts.join('\n');
+  const downloadBlob = (blob: Blob) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${match.teamA.name}-vs-${match.teamB.name}-scorecard.png`
+      .toLowerCase()
+      .replace(/\s+/g, '-');
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
-  const handleShareWhatsApp = () => {
-    const text = buildWhatsAppText();
-    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
-  };
-
-  const handleCopyScorecard = async () => {
+  const handleShareScreenshotWhatsApp = async () => {
+    setSharing(true);
+    setStatusMsg(null);
     try {
-      await navigator.clipboard.writeText(buildWhatsAppText());
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // ignore clipboard errors
+      const blob = await captureScorecardBlob();
+      if (!blob) return;
+
+      const fileName = `${match.teamA.name}-vs-${match.teamB.name}-scorecard.png`
+        .toLowerCase()
+        .replace(/\s+/g, '-');
+      const file = new File([blob], fileName, { type: 'image/png' });
+
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          files: [file],
+          title: `${match.teamA.name} vs ${match.teamB.name} Scorecard`,
+          text: match.resultText || `${match.teamA.name} vs ${match.teamB.name} Match Scorecard`
+        });
+      } else {
+        // Desktop / unsupported browser fallback: download PNG + open WhatsApp
+        downloadBlob(blob);
+        setStatusMsg('Scorecard image downloaded! Attach the PNG in WhatsApp.');
+        const text = `🏏 ${match.teamA.name} vs ${match.teamB.name}${match.resultText ? ` — ${match.resultText}` : ''}`;
+        window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
+      }
+    } catch (err: any) {
+      if (err?.name !== 'AbortError') {
+        setStatusMsg('Could not share automatically. Try Save PNG.');
+      }
+    } finally {
+      setSharing(false);
+    }
+  };
+
+  const handleDownloadImage = async () => {
+    setSharing(true);
+    try {
+      const blob = await captureScorecardBlob();
+      if (blob) {
+        downloadBlob(blob);
+        setStatusMsg('Scorecard screenshot saved!');
+        setTimeout(() => setStatusMsg(null), 2500);
+      }
+    } finally {
+      setSharing(false);
     }
   };
 
@@ -267,7 +292,10 @@ export const ScorecardView: React.FC<ScorecardViewProps> = ({ match, onBack }) =
       </div>
 
       {/* Broadcast Match Summary Card */}
-      <div className="rounded-xl overflow-hidden border border-indigo-800/60 shadow-2xl">
+      <div
+        ref={scorecardRef}
+        className="rounded-xl overflow-hidden border border-indigo-800/60 shadow-2xl"
+      >
         {/* Innings 1 */}
         {renderInningsCard(inn1Summary, 'indigo')}
 
@@ -285,23 +313,29 @@ export const ScorecardView: React.FC<ScorecardViewProps> = ({ match, onBack }) =
         </div>
       </div>
 
-      {/* Share Scorecard via WhatsApp */}
+      {/* Share Scorecard Screenshot via WhatsApp */}
       <div className="grid grid-cols-3 gap-2">
         <button
-          onClick={handleShareWhatsApp}
-          className="col-span-2 py-3 px-4 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-[#052e16] font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors shadow-lg"
+          onClick={handleShareScreenshotWhatsApp}
+          disabled={sharing}
+          className="col-span-2 py-3 px-4 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-[#052e16] font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors shadow-lg disabled:opacity-60"
         >
           <Share2 className="w-4 h-4" />
-          <span>Share on WhatsApp</span>
+          <span>{sharing ? 'Preparing SS...' : 'Send SS on WhatsApp'}</span>
         </button>
         <button
-          onClick={handleCopyScorecard}
-          className="py-3 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors"
+          onClick={handleDownloadImage}
+          disabled={sharing}
+          className="py-3 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
         >
-          {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
-          <span>{copied ? 'Copied' : 'Copy'}</span>
+          <Download className="w-4 h-4" />
+          <span>Save SS</span>
         </button>
       </div>
+
+      {statusMsg && (
+        <p className="text-center text-xs text-emerald-400 font-medium">{statusMsg}</p>
+      )}
     </div>
   );
 };
