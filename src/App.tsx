@@ -148,11 +148,12 @@ function GullyScorerApp() {
 
           inn.balls.forEach((b) => {
             const bat = ensure(b.strikerId);
-            bat.runs += b.runs;
+            const batterScored = b.extraType === 'none' || b.extraType === 'noBall' ? b.runs : 0;
+            bat.runs += batterScored;
             if (b.isLegal) bat.balls += 1;
-            if (b.runs === 6) bat.sixes += 1;
+            if (batterScored === 6) bat.sixes += 1;
 
-            innBatRuns[bat.id] = (innBatRuns[bat.id] || 0) + b.runs;
+            innBatRuns[bat.id] = (innBatRuns[bat.id] || 0) + batterScored;
 
             const bowl = ensure(b.bowlerId);
             const ballRunsConceded =

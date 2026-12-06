@@ -54,7 +54,9 @@ export const ScoringView: React.FC<ScoringViewProps> = ({ onBack, readOnly = fal
     let balls = 0;
     inn.balls.forEach((b) => {
       if (b.strikerId === playerId) {
-        runs += b.runs;
+        if (b.extraType === 'none' || b.extraType === 'noBall') {
+          runs += b.runs;
+        }
         if (b.isLegal) balls += 1;
       }
     });
@@ -374,10 +376,26 @@ export const ScoringView: React.FC<ScoringViewProps> = ({ onBack, readOnly = fal
 
           {/* Extras */}
           <div className="grid grid-cols-4 gap-2">
+            <button
+              onClick={() => {
+                recordBall({ runs: 0, extraType: 'wide' });
+                setSelectedExtra('none');
+              }}
+              className="py-2.5 rounded-xl text-xs font-bold border bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/40 text-amber-400 active:scale-95 transition-transform"
+            >
+              WD (+1)
+            </button>
+            <button
+              onClick={() => {
+                recordBall({ runs: 0, extraType: 'noBall' });
+                setSelectedExtra('none');
+              }}
+              className="py-2.5 rounded-xl text-xs font-bold border bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/40 text-amber-400 active:scale-95 transition-transform"
+            >
+              NB (+1)
+            </button>
             {(
               [
-                { id: 'wide', label: 'WD' },
-                { id: 'noBall', label: 'NB' },
                 { id: 'bye', label: 'B' },
                 { id: 'legBye', label: 'LB' }
               ] as { id: ExtraType; label: string }[]
@@ -392,6 +410,22 @@ export const ScoringView: React.FC<ScoringViewProps> = ({ onBack, readOnly = fal
                 }`}
               >
                 {ext.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Wide + Extra Runs (WD+1 .. WD+4) */}
+          <div className="grid grid-cols-4 gap-1.5">
+            {[1, 2, 3, 4].map((wdRuns) => (
+              <button
+                key={`wd-${wdRuns}`}
+                onClick={() => {
+                  recordBall({ runs: wdRuns, extraType: 'wide' });
+                  setSelectedExtra('none');
+                }}
+                className="py-2 rounded-xl bg-zinc-900 hover:bg-amber-500/15 border border-zinc-800 hover:border-amber-500/30 text-amber-400 text-[11px] font-bold active:scale-95 transition-transform"
+              >
+                WD+{wdRuns}
               </button>
             ))}
           </div>
