@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Innings, Match } from '../types';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Share2, Copy, Check } from 'lucide-react';
 
 interface ScorecardViewProps {
   match: Match;
@@ -113,8 +113,56 @@ function buildInningsSummary(match: Match, inn: Innings) {
 }
 
 export const ScorecardView: React.FC<ScorecardViewProps> = ({ match, onBack }) => {
+  const [copied, setCopied] = useState(false);
   const inn1Summary = buildInningsSummary(match, match.innings1);
   const inn2Summary = match.innings2 ? buildInningsSummary(match, match.innings2) : null;
+
+  const formatInningsText = (summary: ReturnType<typeof buildInningsSummary>) => {
+    const batLines = summary.batters
+      .map((b) => `  • ${b.name}: ${b.runs}${b.isNotOut ? '*' : ''} (${b.balls})`)
+      .join('\n');
+    const bowlLines = summary.bowlers
+      .map((bw) => `  • ${bw.name}: ${bw.wickets}-${bw.runs} (${bw.overs} ov)`)
+      .join('\n');
+
+    return [
+      `*${summary.teamName.toUpperCase()} — ${summary.scoreText} (${summary.oversText} ov)*`,
+      batLines ? `Batting:\n${batLines}` : '',
+      bowlLines ? `Bowling:\n${bowlLines}` : ''
+    ]
+      .filter(Boolean)
+      .join('\n');
+  };
+
+  const buildWhatsAppText = () => {
+    const parts = [
+      `🏏 *${match.teamA.name} vs ${match.teamB.name}* (${match.format})`,
+      '',
+      formatInningsText(inn1Summary)
+    ];
+    if (inn2Summary) {
+      parts.push('', formatInningsText(inn2Summary));
+    }
+    if (match.resultText) {
+      parts.push('', `🏆 *${match.resultText}*`);
+    }
+    return parts.join('\n');
+  };
+
+  const handleShareWhatsApp = () => {
+    const text = buildWhatsAppText();
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleCopyScorecard = async () => {
+    try {
+      await navigator.clipboard.writeText(buildWhatsAppText());
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
 
   const renderInningsCard = (
     summary: ReturnType<typeof buildInningsSummary>,
@@ -235,6 +283,24 @@ export const ScorecardView: React.FC<ScorecardViewProps> = ({ match, onBack }) =
                 : 'MATCH SUMMARY')}
           </p>
         </div>
+      </div>
+
+      {/* Share Scorecard via WhatsApp */}
+      <div className="grid grid-cols-3 gap-2">
+        <button
+          onClick={handleShareWhatsApp}
+          className="col-span-2 py-3 px-4 rounded-xl bg-[#25D366] hover:bg-[#20bd5a] text-[#052e16] font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors shadow-lg"
+        >
+          <Share2 className="w-4 h-4" />
+          <span>Share on WhatsApp</span>
+        </button>
+        <button
+          onClick={handleCopyScorecard}
+          className="py-3 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors"
+        >
+          {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
+          <span>{copied ? 'Copied' : 'Copy'}</span>
+        </button>
       </div>
     </div>
   );
