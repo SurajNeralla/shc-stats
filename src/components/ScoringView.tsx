@@ -5,10 +5,15 @@ import { ArrowLeft, Mic, MicOff, RotateCcw, ArrowLeftRight, Trophy } from 'lucid
 
 interface ScoringViewProps {
   onBack: () => void;
+  onViewScorecard?: () => void;
   readOnly?: boolean;
 }
 
-export const ScoringView: React.FC<ScoringViewProps> = ({ onBack, readOnly = false }) => {
+export const ScoringView: React.FC<ScoringViewProps> = ({
+  onBack,
+  onViewScorecard,
+  readOnly = false
+}) => {
   const {
     activeMatch,
     recordBall,
@@ -208,6 +213,14 @@ export const ScoringView: React.FC<ScoringViewProps> = ({ onBack, readOnly = fal
           <span>Back</span>
         </button>
         <div className="flex items-center gap-2">
+          {onViewScorecard && (
+            <button
+              onClick={onViewScorecard}
+              className="px-3 py-1 rounded-full text-xs font-semibold bg-indigo-500/20 border border-indigo-500/40 text-indigo-300 hover:bg-indigo-500/30 transition-colors"
+            >
+              Scorecard
+            </button>
+          )}
           <span className="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-zinc-900 border border-zinc-800 text-zinc-300">
             {activeMatch.format}
           </span>
@@ -248,8 +261,18 @@ export const ScoringView: React.FC<ScoringViewProps> = ({ onBack, readOnly = fal
         </div>
 
         {activeMatch.resultText && (
-          <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-sm font-semibold text-center">
-            🏆 {activeMatch.resultText}
+          <div className="space-y-2">
+            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-sm font-semibold text-center">
+              🏆 {activeMatch.resultText}
+            </div>
+            {onViewScorecard && (
+              <button
+                onClick={onViewScorecard}
+                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#2c2564] to-[#0e4e92] border border-indigo-400/30 text-white text-xs font-bold uppercase tracking-wider hover:opacity-95 transition-opacity"
+              >
+                View Full Scorecard
+              </button>
+            )}
           </div>
         )}
 

@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { GullyStoreProvider, useGullyStore } from './store/useGullyStore';
 import { ScoringView } from './components/ScoringView';
+import { ScorecardView } from './components/ScorecardView';
 import { NewMatchModal } from './components/NewMatchModal';
 import { MatchFormat } from './types';
 
@@ -20,7 +21,8 @@ function GullyScorerApp() {
   } = useGullyStore();
 
   const [tab, setTab] = useState<Tab>('home');
-  const [viewMode, setViewMode] = useState<'tabs' | 'scoring' | 'watch'>('tabs');
+  const [viewMode, setViewMode] = useState<'tabs' | 'scoring' | 'watch' | 'scorecard'>('tabs');
+  const [scorecardReturnMode, setScorecardReturnMode] = useState<'scoring' | 'watch'>('scoring');
   const [showNewMatch, setShowNewMatch] = useState(false);
   const [showSignIn, setShowSignIn] = useState(false);
   const [showInstallBanner, setShowInstallBanner] = useState(true);
@@ -244,9 +246,27 @@ function GullyScorerApp() {
     <div className="min-h-screen bg-[#050507] text-white flex flex-col items-center">
       <div className="w-full max-w-md min-h-screen flex flex-col px-4 pt-4 pb-24">
         {viewMode === 'scoring' && activeMatch ? (
-          <ScoringView onBack={() => setViewMode('tabs')} />
+          <ScoringView
+            onBack={() => setViewMode('tabs')}
+            onViewScorecard={() => {
+              setScorecardReturnMode('scoring');
+              setViewMode('scorecard');
+            }}
+          />
         ) : viewMode === 'watch' && activeMatch ? (
-          <ScoringView onBack={() => setViewMode('tabs')} readOnly />
+          <ScoringView
+            onBack={() => setViewMode('tabs')}
+            onViewScorecard={() => {
+              setScorecardReturnMode('watch');
+              setViewMode('scorecard');
+            }}
+            readOnly
+          />
+        ) : viewMode === 'scorecard' && activeMatch ? (
+          <ScorecardView
+            match={activeMatch}
+            onBack={() => setViewMode(scorecardReturnMode)}
+          />
         ) : (
           <>
             {/* HOME TAB */}
