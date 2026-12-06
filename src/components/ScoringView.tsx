@@ -64,6 +64,28 @@ export const ScoringView: React.FC<ScoringViewProps> = ({ onBack, readOnly = fal
   const strikerScore = getBatterScore(inn.strikerId);
   const nonStrikerScore = getBatterScore(inn.nonStrikerId);
 
+  const getBowlerFigures = (playerId: string) => {
+    let legalBalls = 0;
+    let runs = 0;
+    let wickets = 0;
+    inn.balls.forEach((b) => {
+      if (b.bowlerId === playerId) {
+        if (b.isLegal) legalBalls += 1;
+        if (b.extraType !== 'bye' && b.extraType !== 'legBye') {
+          runs += b.runs + b.extraRuns;
+        }
+        if (b.isWicket && b.dismissalType !== 'run_out') {
+          wickets += 1;
+        }
+      }
+    });
+    const overs = `${Math.floor(legalBalls / 6)}.${legalBalls % 6}`;
+    const econ = legalBalls > 0 ? ((runs / legalBalls) * 6).toFixed(1) : '0.0';
+    return { overs, runs, wickets, econ };
+  };
+
+  const bowlerFigures = getBowlerFigures(inn.bowlerId);
+
   useEffect(() => {
     if (
       !readOnly &&
@@ -247,6 +269,9 @@ export const ScoringView: React.FC<ScoringViewProps> = ({ onBack, readOnly = fal
             <p className="font-semibold text-white truncate">
               {bowler?.name || 'Bowler'}
               {bowler?.isCommon ? ' (Common)' : ''}
+            </p>
+            <p className="text-xs text-emerald-400 font-semibold">
+              {bowlerFigures.wickets}-{bowlerFigures.runs} ({bowlerFigures.overs} ov) • Econ {bowlerFigures.econ}
             </p>
             {!readOnly && (
               <button
