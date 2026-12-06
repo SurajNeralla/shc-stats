@@ -29,7 +29,12 @@ export const ScoringView: React.FC<ScoringViewProps> = ({ onBack, readOnly = fal
   const [isListening, setIsListening] = useState(false);
   const [voiceToast, setVoiceToast] = useState<string | null>(null);
   const [showOverCompleteModal, setShowOverCompleteModal] = useState(false);
+  const [showInn2Modal, setShowInn2Modal] = useState(false);
+  const [inn2StrikerId, setInn2StrikerId] = useState('');
+  const [inn2NonStrikerId, setInn2NonStrikerId] = useState('');
+  const [inn2BowlerId, setInn2BowlerId] = useState('');
   const prevLegalBallsRef = useRef<number>(activeMatch?.currentInnings === 1 ? activeMatch.innings1.legalBalls : activeMatch?.innings2?.legalBalls || 0);
+  const prevInn1DoneRef = useRef<boolean>(Boolean(activeMatch?.innings1.isCompleted));
 
   if (!activeMatch) return null;
 
@@ -100,6 +105,22 @@ export const ScoringView: React.FC<ScoringViewProps> = ({ onBack, readOnly = fal
     }
     prevLegalBallsRef.current = inn.legalBalls;
   }, [inn.legalBalls, inn.isCompleted, readOnly]);
+
+  // Auto-open 2nd Innings Openers & Bowler popup when 1st innings completes
+  useEffect(() => {
+    if (
+      !readOnly &&
+      activeMatch.currentInnings === 1 &&
+      activeMatch.innings1.isCompleted &&
+      !prevInn1DoneRef.current
+    ) {
+      setInn2StrikerId(bowlingTeam.players[0]?.id || '');
+      setInn2NonStrikerId(bowlingTeam.players[1]?.id || bowlingTeam.players[0]?.id || '');
+      setInn2BowlerId(battingTeam.players[0]?.id || '');
+      setShowInn2Modal(true);
+    }
+    prevInn1DoneRef.current = activeMatch.innings1.isCompleted;
+  }, [activeMatch.currentInnings, activeMatch.innings1.isCompleted, readOnly, bowlingTeam.players, battingTeam.players]);
 
   const showVoiceFeedback = (msg: string) => {
     setVoiceToast(msg);
@@ -318,12 +339,26 @@ export const ScoringView: React.FC<ScoringViewProps> = ({ onBack, readOnly = fal
 
       {/* Start 2nd Innings Prompt */}
       {!readOnly && activeMatch.currentInnings === 1 && inn.isCompleted && (
-        <button
-          onClick={startSecondInnings}
-          className="w-full py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-sm transition-colors"
-        >
-          Start 2nd Innings (Target: {inn.totalRuns + 1})
-        </button>
+        <div className="grid grid-cols-3 gap-2">
+          <button
+            onClick={() => {
+              setInn2StrikerId(bowlingTeam.players[0]?.id || '');
+              setInn2NonStrikerId(bowlingTeam.players[1]?.id || bowlingTeam.players[0]?.id || '');
+              setInn2BowlerId(battingTeam.players[0]?.id || '');
+              setShowInn2Modal(true);
+            }}
+            className="col-span-2 py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-sm transition-colors"
+          >
+            Start 2nd Innings (Target: {inn.totalRuns + 1})
+          </button>
+          <button
+            onClick={undoLastBall}
+            className="py-3.5 rounded-2xl bg-zinc-900 border border-zinc-800 text-zinc-300 font-semibold text-xs flex items-center justify-center gap-1"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Undo</span>
+          </button>
+        </div>
       )}
 
       {/* Voice Toast */}
@@ -450,7 +485,10 @@ export const ScoringView: React.FC<ScoringViewProps> = ({ onBack, readOnly = fal
           <div className="grid grid-cols-2 gap-2 pt-1">
             <button
               onClick={undoLastBall}
-              disabled={inn.balls.length === 0}
+              disabled={
+                inn.balls.length === 0 &&
+                !(activeMatch.currentInnings === 2 && activeMatch.innings1.balls.length > 0)
+              }
               className="py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-xs font-semibold text-zinc-300 flex items-center justify-center gap-1.5 disabled:opacity-40"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -664,6 +702,105 @@ export const ScoringView: React.FC<ScoringViewProps> = ({ onBack, readOnly = fal
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* 2nd Innings Opening Players & Bowler Popup */}
+      {showInn2Modal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              startSecondInnings({
+                strikerId: inn2StrikerId,
+                nonStrikerId: inn2NonStrikerId,
+                bowlerId: inn2BowlerId
+              });
+              setShowInn2Modal(false);
+            }}
+            className="w-full max-w-sm rounded-2xl bg-[#111116] border border-emerald-500/40 p-5 space-y-4"
+          >
+            <div className="border-b border-zinc-800 pb-3">
+              <span className="text-[11px] font-bold uppercase tracking-widest text-emerald-400">
+                1st Innings Complete • Target {activeMatch.innings1.totalRuns + 1}
+              </span>
+              <h3 className="text-base font-bold text-white mt-0.5">
+                2nd Innings Opening Players
+              </h3>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs text-zinc-400 block">
+                Striker ({bowlingTeam.name})
+              </label>
+              <select
+                value={inn2StrikerId}
+                onChange={(e) => setInn2StrikerId(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white outline-none"
+              >
+                {bowlingTeam.players.map((p) => (
+                  <option key={`i2s-${p.id}`} value={p.id}>
+                    {p.name}
+                    {p.isCommon ? ' (Common)' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs text-zinc-400 block">
+                Non-Striker ({bowlingTeam.name})
+              </label>
+              <select
+                value={inn2NonStrikerId}
+                onChange={(e) => setInn2NonStrikerId(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white outline-none"
+              >
+                {bowlingTeam.players
+                  .filter((p) => p.id !== inn2StrikerId || bowlingTeam.players.length === 1)
+                  .map((p) => (
+                    <option key={`i2ns-${p.id}`} value={p.id}>
+                      {p.name}
+                      {p.isCommon ? ' (Common)' : ''}
+                    </option>
+                  ))}
+              </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs text-zinc-400 block">
+                Opening Bowler ({battingTeam.name})
+              </label>
+              <select
+                value={inn2BowlerId}
+                onChange={(e) => setInn2BowlerId(e.target.value)}
+                className="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-zinc-800 text-sm text-white outline-none"
+              >
+                {battingTeam.players.map((p) => (
+                  <option key={`i2b-${p.id}`} value={p.id}>
+                    {p.name}
+                    {p.isCommon ? ' (Common)' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setShowInn2Modal(false)}
+                className="flex-1 py-2.5 rounded-xl bg-zinc-900 text-zinc-400 text-xs font-semibold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-bold"
+              >
+                Start 2nd Innings
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

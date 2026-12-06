@@ -50,7 +50,7 @@ interface GullyStoreContextType {
   swapStrike: () => void;
   changeBowler: (bowlerId: string) => void;
   changeBatter: (slot: 'striker' | 'nonStriker', playerId: string) => void;
-  startSecondInnings: () => void;
+  startSecondInnings: (params?: { strikerId?: string; nonStrikerId?: string; bowlerId?: string }) => void;
   endMatch: () => void;
   createTournament: (params: {
     name: string;
@@ -478,6 +478,43 @@ export const GullyStoreProvider: React.FC<{ children: ReactNode }> = ({ children
   const undoLastBall = () => {
     if (!activeMatch) return;
     updateActiveMatch((m) => {
+      // If in 2nd innings with 0 balls bowled, revert to 1st innings and undo its last ball
+      if (m.currentInnings === 2 && (!m.innings2 || m.innings2.balls.length === 0)) {
+        const inn1 = m.innings1;
+        if (inn1.balls.length === 0) {
+          return {
+            ...m,
+            currentInnings: 1,
+            innings1: { ...inn1, isCompleted: false },
+            innings2: undefined,
+            status: 'live',
+            winnerTeamId: undefined,
+            resultText: undefined
+          };
+        }
+        const last = inn1.balls[inn1.balls.length - 1];
+        const remaining = inn1.balls.slice(0, -1);
+        return {
+          ...m,
+          currentInnings: 1,
+          innings1: {
+            ...inn1,
+            totalRuns: Math.max(0, inn1.totalRuns - (last.runs + last.extraRuns)),
+            wickets: Math.max(0, inn1.wickets - (last.isWicket ? 1 : 0)),
+            legalBalls: Math.max(0, inn1.legalBalls - (last.isLegal ? 1 : 0)),
+            balls: remaining,
+            strikerId: last.strikerId,
+            nonStrikerId: last.nonStrikerId,
+            bowlerId: last.bowlerId,
+            isCompleted: false
+          },
+          innings2: undefined,
+          status: 'live',
+          winnerTeamId: undefined,
+          resultText: undefined
+        };
+      }
+
       const innKey = m.currentInnings === 1 ? 'innings1' : 'innings2';
       const inn = m[innKey];
       if (!inn || inn.balls.length === 0) return m;
@@ -554,11 +591,22 @@ export const GullyStoreProvider: React.FC<{ children: ReactNode }> = ({ children
     });
   };
 
-  const startSecondInnings = () => {
+  const startSecondInnings = (params?: {
+    strikerId?: string;
+    nonStrikerId?: string;
+    bowlerId?: string;
+  }) => {
     if (!activeMatch || activeMatch.currentInnings === 2) return;
     updateActiveMatch((m) => {
       const secondBat = m.innings1.bowlingTeamId === m.teamA.id ? m.teamA : m.teamB;
       const secondBowl = m.innings1.battingTeamId === m.teamA.id ? m.teamA : m.teamB;
+
+      const strikerId = params?.strikerId || secondBat.players[0].id;
+      let nonStrikerId = params?.nonStrikerId || secondBat.players[1]?.id || strikerId;
+      if (nonStrikerId === strikerId && secondBat.players.length > 1) {
+        nonStrikerId = secondBat.players.find((p) => p.id !== strikerId)?.id || nonStrikerId;
+      }
+      const bowlerId = params?.bowlerId || secondBowl.players[0].id;
 
       const innings2: Innings = {
         inningsNumber: 2,
@@ -568,9 +616,9 @@ export const GullyStoreProvider: React.FC<{ children: ReactNode }> = ({ children
         wickets: 0,
         legalBalls: 0,
         balls: [],
-        strikerId: secondBat.players[0].id,
-        nonStrikerId: secondBat.players[1].id,
-        bowlerId: secondBowl.players[0].id,
+        strikerId,
+        nonStrikerId,
+        bowlerId,
         isCompleted: false
       };
 
