@@ -87,12 +87,27 @@ function GullyScorerApp() {
     };
   }, [matches]);
 
-  // Leaderboard calculation for Stats tab
+  // Leaderboard calculation for Stats tab (grouped by player name so Joker stats combine cleanly)
   const leaderboard = useMemo(() => {
-    const map: Record<
-      string,
-      { id: string; name: string; runs: number; balls: number; sixes: number; wickets: number; field: number }
-    > = {};
+    interface PlayerAgg {
+      id: string;
+      name: string;
+      matchIds: Set<string>;
+      runs: number;
+      balls: number;
+      sixes: number;
+      highestScore: number;
+      thirties: number;
+      fifties: number;
+      wickets: number;
+      legalBallsBowled: number;
+      runsConceded: number;
+      bestWickets: number;
+      bestRuns: number;
+      field: number;
+    }
+
+    const map: Record<string, PlayerAgg> = {};
 
     matches
       .filter((m) => m.format === statsFormat)
@@ -106,43 +121,105 @@ function GullyScorerApp() {
             map[key] = {
               id: key,
               name: displayName,
+              matchIds: new Set<string>(),
               runs: 0,
               balls: 0,
               sixes: 0,
+              highestScore: 0,
+              thirties: 0,
+              fifties: 0,
               wickets: 0,
+              legalBallsBowled: 0,
+              runsConceded: 0,
+              bestWickets: 0,
+              bestRuns: 999,
               field: 0
             };
           }
+          map[key].matchIds.add(m.id);
           return map[key];
         };
 
         [m.innings1, m.innings2].forEach((inn) => {
           if (!inn) return;
+
+          const innBatRuns: Record<string, number> = {};
+          const innBowlSpell: Record<string, { wickets: number; runs: number }> = {};
+
           inn.balls.forEach((b) => {
             const bat = ensure(b.strikerId);
             bat.runs += b.runs;
             if (b.isLegal) bat.balls += 1;
             if (b.runs === 6) bat.sixes += 1;
 
+            innBatRuns[bat.id] = (innBatRuns[bat.id] || 0) + b.runs;
+
             const bowl = ensure(b.bowlerId);
+            const ballRunsConceded =
+              b.extraType === 'bye' || b.extraType === 'legBye' ? 0 : b.runs + b.extraRuns;
+            bowl.runsConceded += ballRunsConceded;
+            if (b.isLegal) bowl.legalBallsBowled += 1;
+
+            if (!innBowlSpell[bowl.id]) {
+              innBowlSpell[bowl.id] = { wickets: 0, runs: 0 };
+            }
+            innBowlSpell[bowl.id].runs += ballRunsConceded;
+
             if (b.isWicket && b.dismissalType !== 'run_out') {
               bowl.wickets += 1;
+              innBowlSpell[bowl.id].wickets += 1;
             }
             if (b.isWicket && b.fielderId) {
               ensure(b.fielderId).field += 1;
             }
           });
+
+          // Update Highest Score, 30s, 50s per innings
+          Object.entries(innBatRuns).forEach(([key, r]) => {
+            const p = map[key];
+            if (!p) return;
+            if (r > p.highestScore) p.highestScore = r;
+            if (r >= 50) p.fifties += 1;
+            else if (r >= 30) p.thirties += 1;
+          });
+
+          // Update Best Bowling Figures per innings
+          Object.entries(innBowlSpell).forEach(([key, spell]) => {
+            const p = map[key];
+            if (!p) return;
+            if (
+              spell.wickets > p.bestWickets ||
+              (spell.wickets === p.bestWickets && spell.runs < p.bestRuns)
+            ) {
+              p.bestWickets = spell.wickets;
+              p.bestRuns = spell.runs;
+            }
+          });
         });
       });
 
-    const list = Object.values(map);
-    if (statsCat === 'Runs') return list.filter((p) => p.runs > 0).sort((a, b) => b.runs - a.runs);
-    if (statsCat === 'Wkts') return list.filter((p) => p.wickets > 0).sort((a, b) => b.wickets - a.wickets);
+    const list = Object.values(map).map((p) => ({
+      ...p,
+      matchesCount: p.matchIds.size,
+      strikeRate: p.balls > 0 ? (p.runs / p.balls) * 100 : 0,
+      overs: `${Math.floor(p.legalBallsBowled / 6)}.${p.legalBallsBowled % 6}`,
+      economy: p.legalBallsBowled > 0 ? (p.runsConceded / p.legalBallsBowled) * 6 : 0,
+      bestBowlingFigures: p.legalBallsBowled > 0 ? `${p.bestWickets}/${p.bestRuns}` : '0/0'
+    }));
+
+    if (statsCat === 'Runs') {
+      return list.filter((p) => p.runs > 0 || p.balls > 0).sort((a, b) => b.runs - a.runs);
+    }
+    if (statsCat === 'Wkts') {
+      return list
+        .filter((p) => p.legalBallsBowled > 0)
+        .sort((a, b) => b.wickets - a.wickets || a.economy - b.economy);
+    }
     if (statsCat === '6s') return list.filter((p) => p.sixes > 0).sort((a, b) => b.sixes - a.sixes);
     if (statsCat === 'Field') return list.filter((p) => p.field > 0).sort((a, b) => b.field - a.field);
     return list
       .filter((p) => p.balls >= 3)
-      .sort((a, b) => b.runs / b.balls - a.runs / a.balls);
+      .sort((a, b) => b.strikeRate - a.strikeRate);
   }, [matches, statsFormat, statsCat]);
 
   // Filtered History
@@ -514,7 +591,39 @@ function GullyScorerApp() {
                       Name your players when setting up a match and they show up here.
                     </p>
                   </div>
-                ) : (
+                ) : statsCat === 'Wkts' ? (
+                  <div className="rounded-2xl bg-[#111116] border border-zinc-800 overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-zinc-800 text-[10px] uppercase text-zinc-500">
+                          <th className="py-2.5 px-3">Bowler</th>
+                          <th className="py-2.5 px-2 text-right">M</th>
+                          <th className="py-2.5 px-2 text-right">O</th>
+                          <th className="py-2.5 px-2 text-right text-emerald-400">W</th>
+                          <th className="py-2.5 px-2 text-right">ECON</th>
+                          <th className="py-2.5 px-3 text-right">BBI</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-zinc-800/60">
+                        {leaderboard.map((b, idx) => (
+                          <tr key={b.id}>
+                            <td className="py-3 px-3 font-semibold text-white">
+                              <span className="text-zinc-500 mr-1.5">{idx + 1}.</span>
+                              {b.name}
+                            </td>
+                            <td className="py-3 px-2 text-right text-zinc-400">{b.matchesCount}</td>
+                            <td className="py-3 px-2 text-right text-zinc-300">{b.overs}</td>
+                            <td className="py-3 px-2 text-right font-bold text-emerald-400">{b.wickets}</td>
+                            <td className="py-3 px-2 text-right text-zinc-300">{b.economy.toFixed(2)}</td>
+                            <td className="py-3 px-3 text-right font-semibold text-white">
+                              {b.bestBowlingFigures}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : statsCat === 'Field' ? (
                   <div className="space-y-2">
                     {leaderboard.map((p, idx) => (
                       <div
@@ -523,17 +632,54 @@ function GullyScorerApp() {
                       >
                         <div className="flex items-center gap-3">
                           <span className="text-xs font-bold text-zinc-500 w-5">{idx + 1}</span>
-                          <span className="text-sm font-semibold text-white">{p.name}</span>
+                          <div>
+                            <span className="text-sm font-semibold text-white block">{p.name}</span>
+                            <span className="text-[11px] text-zinc-500">{p.matchesCount} matches</span>
+                          </div>
                         </div>
                         <span className="text-sm font-bold text-emerald-400">
-                          {statsCat === 'Runs' && `${p.runs} runs`}
-                          {statsCat === 'Wkts' && `${p.wickets} wkts`}
-                          {statsCat === '6s' && `${p.sixes} sixes`}
-                          {statsCat === 'Field' && `${p.field} dismissals`}
-                          {statsCat === 'SR' && `${((p.runs / p.balls) * 100).toFixed(1)} SR`}
+                          {p.field} dismissals
                         </span>
                       </div>
                     ))}
+                  </div>
+                ) : (
+                  <div className="rounded-2xl bg-[#111116] border border-zinc-800 overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead>
+                        <tr className="border-b border-zinc-800 text-[10px] uppercase text-zinc-500">
+                          <th className="py-2.5 px-3">Batter</th>
+                          <th className="py-2.5 px-1.5 text-right">M</th>
+                          <th className="py-2.5 px-1.5 text-right text-emerald-400">R</th>
+                          <th className="py-2.5 px-1.5 text-right">B</th>
+                          <th className="py-2.5 px-1.5 text-right">SR</th>
+                          <th className="py-2.5 px-1.5 text-right">HS</th>
+                          <th className="py-2.5 px-1.5 text-right">30s</th>
+                          <th className="py-2.5 px-3 text-right">50s</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-zinc-800/60">
+                        {leaderboard.map((p, idx) => (
+                          <tr key={p.id}>
+                            <td className="py-3 px-3 font-semibold text-white">
+                              <span className="text-zinc-500 mr-1.5">{idx + 1}.</span>
+                              {p.name}
+                            </td>
+                            <td className="py-3 px-1.5 text-right text-zinc-400">{p.matchesCount}</td>
+                            <td className="py-3 px-1.5 text-right font-bold text-emerald-400">{p.runs}</td>
+                            <td className="py-3 px-1.5 text-right text-zinc-300">{p.balls}</td>
+                            <td className="py-3 px-1.5 text-right text-zinc-300">
+                              {p.strikeRate.toFixed(1)}
+                            </td>
+                            <td className="py-3 px-1.5 text-right font-semibold text-white">
+                              {p.highestScore}
+                            </td>
+                            <td className="py-3 px-1.5 text-right text-zinc-300">{p.thirties}</td>
+                            <td className="py-3 px-3 text-right text-zinc-300">{p.fifties}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 )}
               </div>

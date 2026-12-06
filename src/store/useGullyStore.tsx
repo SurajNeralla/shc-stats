@@ -33,6 +33,9 @@ interface GullyStoreContextType {
     overs: number;
     tossWinner: 'A' | 'B';
     tossDecision: 'bat' | 'bowl';
+    initialStrikerName?: string;
+    initialNonStrikerName?: string;
+    initialBowlerName?: string;
     tournamentId?: string;
   }) => Match;
   recordBall: (input: {
@@ -248,6 +251,9 @@ export const GullyStoreProvider: React.FC<{ children: ReactNode }> = ({ children
     overs: number;
     tossWinner: 'A' | 'B';
     tossDecision: 'bat' | 'bowl';
+    initialStrikerName?: string;
+    initialNonStrikerName?: string;
+    initialBowlerName?: string;
     tournamentId?: string;
   }): Match => {
     const sharedCommonPlayers: Player[] = (params.commonPlayers || [])
@@ -303,6 +309,21 @@ export const GullyStoreProvider: React.FC<{ children: ReactNode }> = ({ children
         : teamB;
     const firstBowlingTeam = firstBattingTeam.id === teamA.id ? teamB : teamA;
 
+    const findPlayerId = (team: Team, name: string | undefined, fallbackIdx: number) => {
+      if (name) {
+        const found = team.players.find((p) => p.name.toLowerCase() === name.trim().toLowerCase());
+        if (found) return found.id;
+      }
+      return team.players[fallbackIdx]?.id || team.players[0].id;
+    };
+
+    const strikerId = findPlayerId(firstBattingTeam, params.initialStrikerName, 0);
+    let nonStrikerId = findPlayerId(firstBattingTeam, params.initialNonStrikerName, 1);
+    if (nonStrikerId === strikerId && firstBattingTeam.players.length > 1) {
+      nonStrikerId = firstBattingTeam.players.find((p) => p.id !== strikerId)?.id || nonStrikerId;
+    }
+    const bowlerId = findPlayerId(firstBowlingTeam, params.initialBowlerName, 0);
+
     const innings1: Innings = {
       inningsNumber: 1,
       battingTeamId: firstBattingTeam.id,
@@ -311,9 +332,9 @@ export const GullyStoreProvider: React.FC<{ children: ReactNode }> = ({ children
       wickets: 0,
       legalBalls: 0,
       balls: [],
-      strikerId: firstBattingTeam.players[0].id,
-      nonStrikerId: firstBattingTeam.players[1].id,
-      bowlerId: firstBowlingTeam.players[0].id,
+      strikerId,
+      nonStrikerId,
+      bowlerId,
       isCompleted: false
     };
 

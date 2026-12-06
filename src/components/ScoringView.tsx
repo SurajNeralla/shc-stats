@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useGullyStore } from '../store/useGullyStore';
 import { DismissalType, ExtraType } from '../types';
 import { ArrowLeft, Mic, MicOff, RotateCcw, ArrowLeftRight, Trophy } from 'lucide-react';
@@ -28,6 +28,8 @@ export const ScoringView: React.FC<ScoringViewProps> = ({ onBack, readOnly = fal
   const [incomingBatterId, setIncomingBatterId] = useState<string>('');
   const [isListening, setIsListening] = useState(false);
   const [voiceToast, setVoiceToast] = useState<string | null>(null);
+  const [showOverCompleteModal, setShowOverCompleteModal] = useState(false);
+  const prevLegalBallsRef = useRef<number>(activeMatch?.currentInnings === 1 ? activeMatch.innings1.legalBalls : activeMatch?.innings2?.legalBalls || 0);
 
   if (!activeMatch) return null;
 
@@ -46,6 +48,34 @@ export const ScoringView: React.FC<ScoringViewProps> = ({ onBack, readOnly = fal
   const availableBatters = battingTeam.players.filter(
     (p) => p.id !== inn.strikerId && p.id !== inn.nonStrikerId
   );
+
+  const getBatterScore = (playerId: string) => {
+    let runs = 0;
+    let balls = 0;
+    inn.balls.forEach((b) => {
+      if (b.strikerId === playerId) {
+        runs += b.runs;
+        if (b.isLegal) balls += 1;
+      }
+    });
+    return { runs, balls };
+  };
+
+  const strikerScore = getBatterScore(inn.strikerId);
+  const nonStrikerScore = getBatterScore(inn.nonStrikerId);
+
+  useEffect(() => {
+    if (
+      !readOnly &&
+      inn.legalBalls > prevLegalBallsRef.current &&
+      inn.legalBalls > 0 &&
+      inn.legalBalls % 6 === 0 &&
+      !inn.isCompleted
+    ) {
+      setShowOverCompleteModal(true);
+    }
+    prevLegalBallsRef.current = inn.legalBalls;
+  }, [inn.legalBalls, inn.isCompleted, readOnly]);
 
   const showVoiceFeedback = (msg: string) => {
     setVoiceToast(msg);
@@ -183,11 +213,17 @@ export const ScoringView: React.FC<ScoringViewProps> = ({ onBack, readOnly = fal
           <div className="space-y-1">
             <span className="text-[11px] text-zinc-500 block">Batting</span>
             <p className="font-semibold text-white truncate">
-              {striker?.name || 'Batter 1'} *{striker?.isCommon ? ' (Common)' : ''}
+              {striker?.name || 'Batter 1'} *{striker?.isCommon ? ' (Common)' : ''}{' '}
+              <span className="text-emerald-400 font-bold">
+                {strikerScore.runs}({strikerScore.balls})
+              </span>
             </p>
             <p className="text-zinc-400 truncate">
               {nonStriker?.name || 'Batter 2'}
-              {nonStriker?.isCommon ? ' (Common)' : ''}
+              {nonStriker?.isCommon ? ' (Common)' : ''}{' '}
+              <span className="text-zinc-300">
+                {nonStrikerScore.runs}({nonStrikerScore.balls})
+              </span>
             </p>
             {!readOnly && (
               <div className="flex gap-2 pt-0.5">
@@ -506,6 +542,68 @@ export const ScoringView: React.FC<ScoringViewProps> = ({ onBack, readOnly = fal
             >
               Close
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Over Complete Popup: Score, Batsmen's Scores & Select Next Bowler */}
+      {showOverCompleteModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-2xl bg-[#111116] border border-emerald-500/40 p-5 space-y-4">
+            <div className="text-center space-y-1 border-b border-zinc-800 pb-3">
+              <span className="text-[11px] font-bold uppercase tracking-widest text-emerald-400">
+                Over {Math.floor(inn.legalBalls / 6)} Complete
+              </span>
+              <div className="text-3xl font-bold text-white">
+                {inn.totalRuns}/{inn.wickets}{' '}
+                <span className="text-sm font-normal text-zinc-400">({oversText} ov)</span>
+              </div>
+              <p className="text-xs text-zinc-400">{battingTeam.name}</p>
+            </div>
+
+            <div className="p-3 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-1.5 text-xs">
+              <span className="text-[10px] uppercase tracking-wider text-zinc-500 block">
+                Batsmen at Crease
+              </span>
+              <div className="flex items-center justify-between text-white font-semibold">
+                <span>{striker?.name || 'Batter 1'} *</span>
+                <span className="text-emerald-400">
+                  {strikerScore.runs} ({strikerScore.balls})
+                </span>
+              </div>
+              <div className="flex items-center justify-between text-zinc-300">
+                <span>{nonStriker?.name || 'Batter 2'}</span>
+                <span>
+                  {nonStrikerScore.runs} ({nonStrikerScore.balls})
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <span className="text-xs font-semibold text-zinc-300 block">
+                Select Next Bowler ({bowlingTeam.name})
+              </span>
+              <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                {bowlingTeam.players.map((p) => (
+                  <button
+                    key={`next-b-${p.id}`}
+                    onClick={() => {
+                      changeBowler(p.id);
+                      setShowOverCompleteModal(false);
+                    }}
+                    className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                      p.id === inn.bowlerId
+                        ? 'bg-zinc-800 text-zinc-300 border border-zinc-700'
+                        : 'bg-zinc-900 text-white hover:bg-emerald-500/20 hover:border-emerald-500 border border-zinc-800'
+                    }`}
+                  >
+                    {p.name}
+                    {p.isCommon ? ' (Common)' : ''}
+                    {p.id === inn.bowlerId ? ' (Last over)' : ''}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       )}
