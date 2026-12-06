@@ -52,6 +52,7 @@ interface GullyStoreContextType {
   changeBatter: (slot: 'striker' | 'nonStriker', playerId: string) => void;
   startSecondInnings: (params?: { strikerId?: string; nonStrikerId?: string; bowlerId?: string }) => void;
   endMatch: () => void;
+  deleteMatch: (matchId: string) => void;
   createTournament: (params: {
     name: string;
     kind: 'Tournaments' | 'Series';
@@ -664,6 +665,22 @@ export const GullyStoreProvider: React.FC<{ children: ReactNode }> = ({ children
     });
   };
 
+  const deleteMatch = (matchId: string) => {
+    setMatches((prev) => prev.filter((m) => m.id !== matchId));
+    if (activeMatchId === matchId) {
+      setActiveMatchId(null);
+    }
+    if (isSupabaseConfigured) {
+      supabase
+        .from('matches')
+        .delete()
+        .eq('id', matchId)
+        .then(({ error }) => {
+          if (error) console.warn('Supabase delete match error:', error);
+        });
+    }
+  };
+
   const createTournament = (params: {
     name: string;
     kind: 'Tournaments' | 'Series';
@@ -718,6 +735,7 @@ export const GullyStoreProvider: React.FC<{ children: ReactNode }> = ({ children
         changeBatter,
         startSecondInnings,
         endMatch,
+        deleteMatch,
         createTournament
       }}
     >

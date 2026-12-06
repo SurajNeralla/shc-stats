@@ -4,6 +4,7 @@ import { ScoringView } from './components/ScoringView';
 import { ScorecardView } from './components/ScorecardView';
 import { NewMatchModal } from './components/NewMatchModal';
 import { MatchFormat } from './types';
+import { Trash2 } from 'lucide-react';
 
 type Tab = 'home' | 'cups' | 'teams' | 'stats' | 'history';
 
@@ -17,6 +18,7 @@ function GullyScorerApp() {
     createTeam,
     addPlayerToTeam,
     deleteTeam,
+    deleteMatch,
     createTournament
   } = useGullyStore();
 
@@ -388,15 +390,30 @@ function GullyScorerApp() {
                         >
                           <div className="flex items-center justify-between text-xs">
                             <span className="text-zinc-400">{m.format}</span>
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                                m.status === 'live'
-                                  ? 'bg-emerald-500/15 text-emerald-400'
-                                  : 'bg-zinc-800 text-zinc-400'
-                              }`}
-                            >
-                              {m.status === 'live' ? 'LIVE' : 'COMPLETED'}
-                            </span>
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                  m.status === 'live'
+                                    ? 'bg-emerald-500/15 text-emerald-400'
+                                    : 'bg-zinc-800 text-zinc-400'
+                                }`}
+                              >
+                                {m.status === 'live' ? 'LIVE' : 'COMPLETED'}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (confirm(`Delete ${m.teamA.name} vs ${m.teamB.name}?`)) {
+                                    deleteMatch(m.id);
+                                  }
+                                }}
+                                className="p-1 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                                title="Delete match"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
                           <div className="flex items-center justify-between text-sm font-semibold text-white">
                             <span>{m.teamA.name}</span>
@@ -750,7 +767,22 @@ function GullyScorerApp() {
                       >
                         <div className="flex items-center justify-between text-xs text-zinc-400">
                           <span>{m.format}</span>
-                          <span>{m.status.toUpperCase()}</span>
+                          <div className="flex items-center gap-2">
+                            <span>{m.status.toUpperCase()}</span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (confirm(`Delete ${m.teamA.name} vs ${m.teamB.name}?`)) {
+                                  deleteMatch(m.id);
+                                }
+                              }}
+                              className="p-1 rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                              title="Delete match"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </div>
                         <div className="text-sm font-semibold text-white">
                           {m.teamA.name} vs {m.teamB.name}
