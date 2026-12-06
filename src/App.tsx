@@ -77,22 +77,28 @@ function GullyScorerApp() {
   // Summary stats for Home hero
   const homeStats = useMemo(() => {
     let runs = 0;
-    let sixes = 0;
+    let highestScore = 0;
     let wickets = 0;
     matches.forEach((m) => {
       [m.innings1, m.innings2].forEach((inn) => {
         if (!inn) return;
         runs += inn.totalRuns;
         wickets += inn.wickets;
+        const batterRunsInInn: Record<string, number> = {};
         inn.balls.forEach((b) => {
-          if (b.runs === 6) sixes += 1;
+          if (b.extraType === 'none' || b.extraType === 'noBall') {
+            batterRunsInInn[b.strikerId] = (batterRunsInInn[b.strikerId] || 0) + b.runs;
+          }
+        });
+        Object.values(batterRunsInInn).forEach((r) => {
+          if (r > highestScore) highestScore = r;
         });
       });
     });
     return {
       matchesCount: matches.length,
       runs,
-      sixes,
+      highestScore,
       wickets
     };
   }, [matches]);
@@ -327,7 +333,7 @@ function GullyScorerApp() {
                     {[
                       { label: 'Matches', value: homeStats.matchesCount },
                       { label: 'Runs', value: homeStats.runs },
-                      { label: 'Sixes', value: homeStats.sixes },
+                      { label: 'High Score', value: homeStats.highestScore },
                       { label: 'Wickets', value: homeStats.wickets }
                     ].map((s) => (
                       <div
