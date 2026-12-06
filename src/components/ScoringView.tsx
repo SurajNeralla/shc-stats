@@ -371,9 +371,9 @@ export const ScoringView: React.FC<ScoringViewProps> = ({ onBack, readOnly = fal
             ))}
           </div>
 
-          {/* No-Ball + Runs Combos (NB+1 .. NB+6) */}
-          <div className="grid grid-cols-6 gap-1.5">
-            {[1, 2, 3, 4, 5, 6].map((nbRuns) => (
+          {/* No-Ball + Runs Combos (NB+0 .. NB+6) */}
+          <div className="grid grid-cols-7 gap-1">
+            {[0, 1, 2, 3, 4, 5, 6].map((nbRuns) => (
               <button
                 key={`nb-${nbRuns}`}
                 onClick={() => {
